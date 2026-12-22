@@ -67,6 +67,8 @@ are set aside for step 5. If you typed just a name, you get that person's sets a
 **2. Titles.** Every set's title, studio, name and post text is in a full-text index (SQLite FTS5). A match in the title,
 studio or name counts for more than one in the post text.
 
+![Searching for a name: that person's photo sets](screenshots/search-photo-sets.jpg)
+
 **3. Pictures.** This is the optional part in [looks](looks/README.md). The preview pictures are read once, beforehand, and only
 the results are kept:
 
