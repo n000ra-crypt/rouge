@@ -1,4 +1,4 @@
-; Makes "Rouge Setup.exe" with Inno Setup 6 (after Rebuild.bat has made dist\Rouge.exe):  ISCC.exe Rouge.iss
+; Makes "Rouge-Extra.exe" with Inno Setup 6 (after Rebuild.bat has made dist\Rouge.exe):  ISCC.exe Rouge.iss
 #ifndef Exe
   #define Exe "dist\Rouge.exe"
 #endif
@@ -37,7 +37,7 @@ WizardSmallImageBackColor=#0c0908
 Compression=lzma2
 SolidCompression=yes
 OutputDir=dist
-OutputBaseFilename=Rouge Setup
+OutputBaseFilename=Rouge-Extra
 
 [Messages]
 WelcomeLabel1=Welcome to Rouge
