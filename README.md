@@ -3,7 +3,10 @@
 A personal, local web app: a fast search and a good-looking picture viewer on top of a forum's public thread feed.
 It runs on your own Windows PC and opens in the browser. Adults only.
 
-This repository holds the code and nothing else: no pictures, no library, no studio logos, no intro film.
+![The home page](screenshots/home.jpg)
+
+This repository holds the code only: no library, no studio logo files, no intro film. The pictures, names and logos in the
+screenshots belong to their owners and are only there to show the app.
 
 ## Run
 
@@ -32,6 +35,50 @@ Rouge speaks plain http, so keep it on your own network and don't open its port 
 - Home page with trending sets, the week's most wanted, newest sets, studios and names.
 - Full-size viewer, history, favourite sets and favourite pictures (with a weekly saved copy).
 - Works on a phone.
+
+![Most wanted, the names seen most in the last 7 days](screenshots/most-wanted.jpg)
+
+![The newest sets of each studio](screenshots/studios.jpg)
+
+## How the search works
+
+One box takes everything: a name, a studio, a title, or what you want to see. It all runs on your own PC; what you type is
+never sent anywhere.
+
+![Searching for "red dress"](screenshots/search-red-dress.jpg)
+
+**1. Understanding the words.** Typing mistakes are put right by finding the closest name, studio or common title word, at
+most one or two letters away. A list of 58,000 real words keeps correct words from being "corrected". Words after "without"
+are set aside for step 5. If you typed just a name, you get that person's sets and the picture steps are skipped.
+
+**2. Titles.** Every set's title, studio, name and post text is in a full-text index (SQLite FTS5). A match in the title,
+studio or name counts for more than one in the post text.
+
+**3. Pictures.** This is the optional part in [looks](looks/README.md). The preview pictures are read once, beforehand, and only
+the results are kept:
+
+- *A fingerprint of the whole picture* (SigLIP 2). Your words get a fingerprint from the same model, so the two can be
+  compared directly. That is how "red dress" finds red dresses that no title mentions.
+- *Tags* (WD EVA02 tagger): about 8,100 words for clothes, colours, hair, poses and places. They catch small things a
+  whole-picture fingerprint misses, like sunglasses. Rare tags count for more than common ones.
+- *Faces* (MediaPipe and HSEmotion): smiling, eyes closed, looking at the camera and so on. Faces are never used to work out
+  who someone is; names only come from titles.
+
+Pictures with the right tags come first, then those that match by fingerprint. "Loose", "Normal" and "Strict" set how sure
+the match must be.
+
+![Searching for "sunglasses"](screenshots/search-sunglasses.jpg)
+
+**4. One list.** Titles and pictures each give a ranked list. A set's place in the final list comes from its place in both
+(1 / (60 + place), added up), so sets found both ways rise to the top. The "Single pictures" tab uses the picture matches
+alone, at most 6 per set, so that one set can't fill the page.
+
+**5. "Without ...".** Pictures that show the unwanted thing are taken out, and so are sets with that word in the title. A set
+stays if another of its pictures still fits.
+
+**A name and a look together**, like "&lt;name&gt; red dress", puts that person's matching sets first, then their other sets,
+then everyone else's. Every picture in that person's sets is read in the background, not just the previews, so more matches
+appear as it goes.
 
 ## How it collects the library
 

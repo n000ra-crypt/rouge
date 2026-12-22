@@ -36,3 +36,6 @@
 !/looks/model_reader.py
 !/looks/picture_net.py
 !/looks/tagger.py
+!/screenshots/
+/screenshots/*
+!/screenshots/*.jpg

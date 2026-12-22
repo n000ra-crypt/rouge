@@ -53,3 +53,4 @@ Rouge starts hidden at Windows sign-in. Don't break that:
   in front of every address in `_answer()`. `password.json`, the library and everything else private must never be committed:
   `.gitignore` lets in only what it names.
 - The picture-search helper lives in `looks/`; `looks/python.txt` names the Python it runs with.
+- The README explains how the search works: keep it true when the search changes.
