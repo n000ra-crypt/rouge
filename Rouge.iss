@@ -2,7 +2,7 @@
 #ifndef Exe
   #define Exe "dist\Rouge.exe"
 #endif
-#define Version "1.0.0"
+#define Version GetStringFileInfo(Exe, "ProductVersion")
 
 [Setup]
 AppId={{CDAE5F60-F129-471E-90A1-722DB5BBCBA6}

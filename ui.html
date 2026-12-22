@@ -76,6 +76,13 @@
   .btn.red { background: var(--red); color: #fff; }
   .btn.red:hover { background: var(--red-hi); gap: 20px; }
   .btn.line { border: 1px solid var(--line2); }
+  #update { position: fixed; right: 28px; bottom: 28px; z-index: 45; width: 340px; max-width: calc(100vw - 32px); padding: 24px 26px 26px;
+    background: var(--panel); border: 1px solid var(--line2); }
+  #update b { display: block; font-weight: 300; font-size: 24px; line-height: 1.2; }
+  #update p { margin: 8px 0 20px; color: var(--dim); }
+  #update .btn { height: 46px; padding: 0 22px; margin-right: 18px; text-decoration: none; }
+  #update .txt { cursor: pointer; color: var(--dim); }
+  #update .txt:hover { color: var(--text); }
   .btn.line:hover { border-color: var(--text); }
   .btn.line.on { background: var(--red); border-color: var(--red); color: #fff; }
   #ask { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100vw - 36px)); height: fit-content; background: var(--panel); color: var(--text); border: 1px solid var(--line2); padding: 38px 40px 36px; }
@@ -532,6 +539,13 @@
     </div>
   </div>
 </header>
+
+<!-- a newer Rouge is out (only on the PC it runs on) -->
+<aside id="update" aria-label="New version" hidden>
+  <b>Rouge <span id="update-no"></span> is out</b>
+  <p>Your library stays as it is when you update.</p>
+  <a class="btn red" id="update-get" target="_blank" rel="noopener" onclick="hideUpdate()">Get it</a><button class="txt" onclick="hideUpdate()">Not now</button>
+</aside>
 
 <main>
   <!-- HOME -->
@@ -1165,11 +1179,21 @@ function countUp(b) {
   });
 }
 new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { all("b", $("stats")).forEach(countUp); o.disconnect(); } }, { threshold: .4 }).observe($("stats"));
+// The engine asks GitHub a few seconds after it starts, then once a day. "Not now" holds until the next version.
+function showUpdate(s) {
+  if (!s.update || !["localhost", "127.0.0.1"].includes(location.hostname) || kept.get("update-seen") === s.update) return;
+  $("update-no").textContent = s.update.replace(/(\.\d+)\.0$/, "$1");
+  $("update-get").href = s.update_page;
+  $("update").dataset.no = s.update;
+  $("update").hidden = false;
+}
+function hideUpdate() { kept.set("update-seen", $("update").dataset.no); $("update").hidden = true; }
+for (const wait of [20e3, 6 * 3600e3]) setTimeout(async () => showUpdate(await quiet("/api/status") || {}), wait);
 async function loadStats() {
   const ids = async (url, k) => new Set((await quiet(url, [])).map(x => x[k]));
   [favIds, imgFavKeys] = await Promise.all([ids("/api/favs", "tid"), ids("/api/img_favs", "k")]);
   const s = await quiet("/api/status");
-  if (s) setStat("st-sets", s.threads || 0);
+  if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); }
   setStat("st-favs", favIds.size);
   setStat("st-pics", imgFavKeys.size);
 }

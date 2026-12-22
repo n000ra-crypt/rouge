@@ -19,7 +19,6 @@
 /logos/*
 !/logos/README.txt
 !/Rouge.spec
-!/version.txt
 !/Rouge.iss
 !/installer.txt
 !/Rebuild.bat

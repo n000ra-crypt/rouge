@@ -38,11 +38,11 @@ def warn(text):
 # ---------------------------------------------------------------- checks
 class Watcher:
     """Background checks; the icon and menu only read what these threads find.
-    `state()` gives (sets in the library or None while it's still opening, picture search is ready)."""
+    `state()` gives (sets in the library or None while it's still opening, picture search is ready, a newer version or "")."""
 
     def __init__(self, state):
         self.state, self.began = state, time.time()
-        self.threads, self.waking, self.closing = None, True, False
+        self.threads, self.waking, self.closing, self.update = None, True, False, ""
         self.site = None                    # True / False / None = not checked yet
         in_background(self.watch_app)
         in_background(self.watch_site)
@@ -50,7 +50,7 @@ class Watcher:
     def watch_app(self):
         while True:
             try:
-                self.threads, ready = self.state()
+                self.threads, ready, self.update = self.state()
                 if ready or time.time() - self.began > START_GRACE:
                     self.waking = self.threads is None
             except Exception:  # noqa: BLE001  asked again in a moment
@@ -78,7 +78,7 @@ class Watcher:
         threads = f"{self.threads:,} threads" if up else ""
         return dict(up=up, closing=self.closing, threads=threads,
                     icon=icon,                                 # None: it blinks
-                    tip=f"Rouge · {word}" + (f"\n{threads}" if threads else ""),
+                    tip=f"Rouge · {word}" + (f"\n{threads}" if threads else "") + (f"\nVersion {self.update} is out" if self.update else ""),
                     app="Closing…" if self.closing else "Starting…" if not up
                     else "Running, picture search is loading…" if self.waking else "Running",
                     feed="Checking…" if self.site is None else "Reachable" if self.site else "Not answering")
@@ -126,14 +126,14 @@ for dll, name, result, *takes in (          # handles are 64 bits wide, so Pytho
 WM_TRAY, WM_TIMER, WM_CLOSE, WM_DESTROY = 0x8001, 0x0113, 0x0010, 0x0002
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 MF_DISABLED, MF_SEPARATOR = 0x0002, 0x0800
-OPEN, PASSWORD, CLOSE = 1, 2, 3                          # menu commands
+OPEN, PASSWORD, CLOSE, UPDATE = 1, 2, 3, 4               # menu commands
 
 
 class Tray:
     """Notification-area icon with its own hidden window and message loop."""
 
-    def __init__(self, watcher, url, close):
-        self.watcher, self.url, self.close_app = watcher, url, close
+    def __init__(self, watcher, url, releases, close):
+        self.watcher, self.url, self.releases, self.close_app = watcher, url, releases, close
         self.icons, self.shown, self.beat = {}, None, 0
         self.proc = WNDPROC(self.on_message)                   # keep a reference
         wc = WNDCLASSW(lpfnWndProc=self.proc, lpszClassName="RougeTray", hInstance=kernel32.GetModuleHandleW(None))
@@ -185,6 +185,7 @@ class Tray:
         lines = [d["threads"] and f"{d['threads']} in your search", f"App: {d['app']}", f"Thread feed: {d['feed']}"]
         choices = [] if d["closing"] else [(OPEN, "Open Rouge"), (PASSWORD, "Password for other devices")] if d["up"] else []
         if not d["closing"]:
+            choices += [(UPDATE, f"Get the new version ({self.watcher.update})")] if self.watcher.update else []
             choices.append((CLOSE, "Close Rouge"))
         for text in filter(None, lines):
             user32.AppendMenuW(m, MF_DISABLED, 0, text)
@@ -204,6 +205,8 @@ class Tray:
     def do(self, command):
         if command in (OPEN, PASSWORD):
             os.startfile(self.url + ("/password" if command == PASSWORD else ""))
+        if command == UPDATE:
+            os.startfile(self.releases)
         if command == CLOSE:                                   # beside the icon, so it can blink meanwhile
             self.watcher.closing = True
             in_background(self.close)
@@ -217,7 +220,7 @@ class Tray:
             user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
 
 
-def run(url, state, close):
+def run(url, state, releases, close):
     """Show the icon and answer its menu; returns once Rouge should end. `close()` is called just before."""
     try:
         C.windll.shcore.SetProcessDpiAwareness(2)
@@ -226,7 +229,7 @@ def run(url, state, close):
         ux[136]()
     except Exception:  # noqa: BLE001  plain light menu is fine too
         pass
-    icon = Tray(Watcher(state), url, close)
+    icon = Tray(Watcher(state), url, releases, close)
     signal.signal(signal.SIGINT, lambda *_: icon.do(CLOSE))    # Ctrl+C, when run from a console
     msg = W.MSG()
     while user32.GetMessageW(C.byref(msg), None, 0, 0) > 0:

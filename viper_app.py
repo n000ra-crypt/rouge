@@ -41,6 +41,8 @@ from PIL import Image, ImageOps
 import name_finder
 import search_words
 
+VERSION = "1.1.0"                   # the exe and the installer take theirs from here
+RELEASES = "https://github.com/n000ra-crypt/rouge/releases/latest"
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
 BACKGROUND = "--background" in sys.argv[1:]     # start without opening the page
@@ -2171,9 +2173,25 @@ def api_picture(arg, _rest):
     return _wall_pic(im, {"tid": tid, "title": ""}) if im else {}
 
 
+UPDATE = ""                         # the number of a newer Rouge, once GitHub says there is one
+
+
+def look_for_update():
+    """Ask GitHub which version is the newest. Nothing is downloaded or installed: the page and the tray menu just say so."""
+    global UPDATE
+    ask = urllib.request.Request(os.environ.get("ROUGE_UPDATES") or "https://api.github.com/repos/n000ra-crypt/rouge/releases/latest",
+                                 headers={"User-Agent": "Rouge", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(ask, timeout=20) as r:
+        newest = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", json.load(r)["tag_name"])[1]
+
+    def parts(v):
+        return ([int(n) for n in v.split(".")] + [0, 0])[:4 if v.count(".") == 3 else 3]
+    UPDATE = newest if parts(newest) > parts(VERSION) else ""
+
+
 def api_status(_arg, _rest):
-    """The tray icon reads `threads`."""
-    return {"threads": DB.count(), "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
+    """`update`: the number of a newer Rouge, or ""."""
+    return {"threads": DB.count(), "update": UPDATE, "update_page": RELEASES, "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
             "slowdown": THROTTLE.note, "probe_stats": THROTTLE.stats()}
 
 
@@ -2424,6 +2442,7 @@ def upkeep():
     attempt(DB.tidy_names)
     every(6 * 3600, DB.tidy_names, first=6 * 3600)          # names learnt from new sets can settle older ones
     every(20 * 60, DB.home, first=20 * 60)                  # keep the home page fresh even when nobody opens it
+    every(24 * 3600, lambda: attempt(look_for_update), first=5)      # offline or refused: tomorrow is soon enough
     every(3600, weekly_fav_copy)                            # looked at every hour, as the PC isn't always on
     if DB.write(f"DELETE FROM threads WHERE forum_id IS NULL OR forum_id NOT IN ({marks(SCOPE)})", [SCOPE]):
         DB.drop_caches()
@@ -2471,7 +2490,7 @@ def main():
         srv.serve_forever()
 
     in_background(start)
-    tray.run(url, lambda: (DB.count(), helper.ready()) if DB else (None, False), helper.stop)
+    tray.run(url, lambda: (DB.count(), helper.ready(), UPDATE) if DB else (None, False, ""), RELEASES, helper.stop)
     os._exit(0)                             # the background jobs never end by themselves
 
 

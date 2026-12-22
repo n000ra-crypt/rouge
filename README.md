@@ -20,6 +20,10 @@ The page opens in your browser and Rouge's icon appears by the clock: click it t
 library starts empty, fills up by itself, newest sets first, and is kept in Rouge's folder. For picture search, choose
 "Read new pictures" in the Start menu once Rouge has found some sets, and again now and then.
 
+Once a day Rouge asks GitHub for the number of the newest version. When there is a newer one, the page and the menu by the clock
+say so, with a link; nothing is installed by itself. To update, run the new installer over the old one, or replace `Rouge.exe`:
+the library stays.
+
 Neither file is signed, so Windows may warn about them. You can run the code instead, with Python 3.14:
 
     pip install -r requirements.txt
