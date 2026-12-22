@@ -51,7 +51,14 @@ BACKGROUND = "--background" in sys.argv[1:]     # start without opening the page
 PORT = int(next((a for a in sys.argv[1:] if a.isdigit()), 8642))
 RUN_ID = str(int(time.time())).encode()         # which start of Rouge this is: ui.html plays the intro once per start
 WINDOWS, MAC, BUILT = sys.platform == "win32", sys.platform == "darwin", getattr(sys, "frozen", False)     # BUILT: the exe or the app
-NO_FEED = bool(os.environ.get("ROUGE_NO_FEED"))         # check_build.py: start, but ask the forum's feed for nothing
+NO_FEED = bool(os.environ.get("ROUGE_NO_FEED"))         # check_build.py: no crawling, and no way out to the forum or the picture sites
+if NO_FEED:
+    def _stay_here(address, *args, _connect=socket.create_connection, **kw):
+        """In the place of socket.create_connection, which every request goes through."""
+        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname):
+            raise OSError(f"ROUGE_NO_FEED: {address[0]} is not asked")
+        return _connect(address, *args, **kw)
+    socket.create_connection = _stay_here
 
 
 def own_folder():

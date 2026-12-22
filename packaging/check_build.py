@@ -1,7 +1,8 @@
 """Does a freshly built Rouge start and work?   python packaging/check_build.py <the program> [folder for pictures of the screen]
 
-Starts it with an empty library in a temporary folder, on its own port, and with the forum's feed switched off (ROUGE_NO_FEED), so
-it never touches a real library or a real Rouge. Then once more with one made-up set and a picture served from here.
+Starts it with an empty library in a temporary folder, on its own port, and with no way out to the forum or the picture sites
+(ROUGE_NO_FEED), so it never touches a real library, a real Rouge or a real set. Then once more with one made-up set and a picture
+served from here.
 Needs Pillow; on Linux also dbus-fast, and a message bus of its own: dbus-run-session -- python packaging/check_build.py ...
 """
 import asyncio
@@ -19,10 +20,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 from PIL import Image
 
 PORT, PICTURES = 8755, 8756
+SET = 99_000_001                    # the made-up set: a number far above every real thread
+os.environ["ROUGE_NO_FEED"] = "1"   # for what is started here, and for viper_app when it is borrowed below
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 URL = f"http://localhost:{PORT}"
@@ -74,12 +78,16 @@ class Picture(BaseHTTPRequestHandler):
         pass
 
 
+class PictureHost(ThreadingHTTPServer):
+    server_bind = TCPServer.server_bind                 # without looking up this machine's name: a Mac asks about local networks then
+
+
 class Rouge:
     """The program under test, with a home folder of its own."""
 
     def __init__(self, program):
         self.home = os.path.realpath(tempfile.mkdtemp(prefix="rouge-check-"))
-        self.env = dict(os.environ, ROUGE_NO_FEED="1", HOME=self.home)
+        self.env = dict(os.environ, HOME=self.home)
         if WINDOWS:                                     # its library is next to it, so a copy goes to the temporary folder
             self.program = shutil.copy(program, self.home)
             self.library = self.home
@@ -155,7 +163,7 @@ def one_set(rouge):
     sys.argv = here
     picture = f"http://127.0.0.1:{PICTURES}/one.jpg"
     db = V.DbIndex(os.path.join(rouge.library, "index.db"))
-    made_up = dict(dict.fromkeys(V.FIELDS, ""), tid=16_500_001, title="Test Studio - Jane Example - Red Dress", studio="Test Studio",
+    made_up = dict(dict.fromkeys(V.FIELDS, ""), tid=SET, title="Test Studio - Jane Example - Red Dress", studio="Test Studio",
                    performer="Jane Example", kind="photo", forum_id=V.SCOPE[0], date=V.day(1), previews=[picture], views=10, replies=0)
     db.add_entries([{k: made_up[k] for k in V.FIELDS}])
     db.raw.close()
@@ -166,8 +174,10 @@ def one_set(rouge):
         must(len(found["results"]) == 1, f"\"{words}\" finds it")
     data = ask("/img?mode=thumb&u=" + urllib.parse.quote(picture, safe=""))
     must(Image.open(io.BytesIO(data)).size == (900, 1200), "its picture comes through")
+    cover = Image.open(io.BytesIO(ask(f"/cover?tid={SET}&s=card&u=" + urllib.parse.quote(picture, safe="")))).convert("RGB")
+    must(cover.size == (502, 670) and all(max(c) - min(c) < 12 for _, c in cover.getcolors(1 << 24)), "its sharp cover is made from that picture, not from a real set's")
     must(any(files for _, _, files in os.walk(os.path.join(rouge.library, "cache"))), "and is kept in the cache")
-    must(json.loads(ask("/api/fav_toggle/16500001"))["fav"] and len(json.loads(ask("/api/favs"))) == 1, "it can be starred")
+    must(json.loads(ask(f"/api/fav_toggle/{SET}"))["fav"] and len(json.loads(ask("/api/favs"))) == 1, "it can be starred")
 
 
 def mac_closing(rouge, pictures):
@@ -248,7 +258,7 @@ def linux_without_icon(rouge):
 def main():
     if answers():
         raise SystemExit(f"Something already answers on port {PORT}.")
-    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", PICTURES), Picture).serve_forever, daemon=True).start()
+    threading.Thread(target=PictureHost(("127.0.0.1", PICTURES), Picture).serve_forever, daemon=True).start()
     rouge = Rouge(sys.argv[1])
     try:
         empty_library(rouge)
