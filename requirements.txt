@@ -1,0 +1,2 @@
+Pillow>=12
+pyinstaller    # only to build the two .exe files with Rebuild.bat

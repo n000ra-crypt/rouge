@@ -1,0 +1,25 @@
+# Everything stays out unless it is listed here: this folder also holds the library, the picture cache,
+# favourites, history, backups and the intro film.
+/*
+!/.gitignore
+!/README.md
+!/AGENTS.md
+!/requirements.txt
+!/viper_app.py
+!/search_words.py
+!/name_finder.py
+!/real_words.txt.gz
+!/ui.html
+!/viper_status.pyw
+!/make_icons.py
+!/icons/
+!/logos/
+/logos/*
+!/logos/README.txt
+!/Rouge Engine.spec
+!/Rouge Tray.spec
+!/Rebuild.bat
+!/Launch Rouge.bat
+!/Start Rouge hidden.vbs
+!/Restore favourites.py
+!/Restore removed sets.py
