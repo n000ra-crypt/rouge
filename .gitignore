@@ -10,6 +10,7 @@
 !/name_finder.py
 !/real_words.txt.gz
 !/ui.html
+!/password.html
 !/viper_status.pyw
 !/make_icons.py
 !/icons/
@@ -23,3 +24,15 @@
 !/Start Rouge hidden.vbs
 !/Restore favourites.py
 !/Restore removed sets.py
+!/looks/
+/looks/*
+!/looks/README.md
+!/looks/requirements.txt
+!/looks/Start Looks helper hidden.vbs
+!/looks/deep_store.py
+!/looks/faces.py
+!/looks/looks_index.py
+!/looks/looks_server.py
+!/looks/model_reader.py
+!/looks/picture_net.py
+!/looks/tagger.py

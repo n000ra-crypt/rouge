@@ -1,0 +1,12 @@
+# besides torch and torchvision with CUDA
+transformers>=5
+safetensors
+sentencepiece
+timm
+numpy
+pillow
+urllib3
+onnxruntime-gpu
+opencv-python
+mediapipe
+ultralytics

@@ -43,9 +43,13 @@ Rouge starts hidden at Windows sign-in. Don't break that:
 
 ## Slimmed down (2026-12-22)
 - Engine, page and tray were rewritten shorter; what they do is the same. The version before: `_backup-20261222-before-half`.
-- `../Viper.to Looks/model_reader.py` and `faces_full.py` import a copy of `viper_app.py`. Keep these names and what they take:
+- `looks/model_reader.py` (and the local `faces_full.py`) import a copy of `viper_app.py`. Keep these names and what they take:
   `DEAD_HOSTS`, `PIXHOST_THUMB`, `STAND_INS`, `FeedMissing`, `_headers`, `_host_of`, `_is_removed_placeholder`, `_looks_like_html`,
   `_try_fetch`, `feed_gallery_images`, `fetch_imx_image`, `page_picture`. Importing it must start nothing (`DB` is opened in `main()`).
 - Sharp thumbnails (`sharpen()` in `ui.html`): every wall shows the hosts' small copy first, then asks `/cover?...&s=card` for a sharp one
   when the small one is stretched on this screen. Only for pictures in view, at most three at a time: each is a full-size download.
 - `/api/add` opens just the pasted set (it no longer checks the 150 numbers around it).
+- Password (`password.html`, `password.json`): this PC (`_on_this_pc()`) gets in freely, other devices need the ticket cookie. Keep that check
+  in front of every address in `_answer()`. `password.json`, the library and everything else private must never be committed:
+  `.gitignore` lets in only what it names.
+- The picture-search helper lives in `looks/`; `looks/python.txt` names the Python it runs with.

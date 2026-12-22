@@ -7,7 +7,7 @@ a = Analysis(
     ['viper_app.py'],
     pathex=[],
     binaries=[],
-    datas=[('ui.html', '.'), ('real_words.txt.gz', '.'), ('logos', 'logos'), ('icons/rouge.ico', 'icons')],
+    datas=[('ui.html', '.'), ('password.html', '.'), ('real_words.txt.gz', '.'), ('logos', 'logos'), ('icons/rouge.ico', 'icons')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

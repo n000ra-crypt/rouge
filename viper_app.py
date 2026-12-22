@@ -9,6 +9,7 @@ Importing this file starts nothing: the picture-search programs borrow its feed 
 """
 import gzip
 import hashlib
+import hmac
 import http.client
 import io
 import json
@@ -17,6 +18,7 @@ import os
 import queue
 import random
 import re
+import secrets
 import socket
 import sqlite3
 import ssl
@@ -2200,11 +2202,50 @@ def _own_name(host):
     return ":" in h or "." not in h or bool(re.fullmatch(r"[\d.]+", h)) or h.endswith((".localhost", ".local", ".lan", ".home", ".ts.net"))
 
 
+# ---- password for other devices ------------------------------------------------------------------
+# This PC opens Rouge as it is. Every other device needs the password chosen at /password on this PC; until there is one
+# they stay out. The file holds a scrypt hash, never the password, and the key behind the "remember me" cookie.
+LOCK_FILE = os.path.join(HERE, "password.json")
+_one_try = threading.Lock()
+
+
+def _hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1).hex()
+
+
+def door_lock():
+    """{salt, hash, key}, or None while no password is chosen."""
+    return attempt(lambda: json.loads(read_file(LOCK_FILE)))
+
+
+def set_password(password):
+    salt = secrets.token_hex(16)
+    write_file(LOCK_FILE, json.dumps({"salt": salt, "hash": _hash(password, salt), "key": secrets.token_hex(32)}).encode())
+
+
+def door_ticket(lock):
+    """What a signed-in device keeps as its cookie. A new password makes the old ones worthless."""
+    return hmac.new(bytes.fromhex(lock["key"]), b"rouge", "sha256").hexdigest()
+
+
+def right_password(lock, password):
+    """One try at a time, and a second's wait after a wrong one, so guessing gets nowhere."""
+    if not _one_try.acquire(timeout=5):
+        return False
+    try:
+        right = hmac.compare_digest(_hash(password, lock["salt"]), lock["hash"])
+        if not right:
+            time.sleep(1)
+        return right
+    finally:
+        _one_try.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", **headers):
         text = ctype.startswith(("text/", "application/json"))
         gz = text and len(body) > 512 and "gzip" in (self.headers.get("Accept-Encoding") or "")
         body = gzip.compress(body, 6) if gz else body
@@ -2214,6 +2255,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache" if text or code >= 400 else "public, max-age=86400")   # never keep a "missing"
+        for k, v in headers.items():
+            self.send_header(k.replace("_", "-"), v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -2224,6 +2267,50 @@ class Handler(BaseHTTPRequestHandler):
         """A file next to the exe, else the copy inside it."""
         data = next((read_file(p) for p in (os.path.join(f, name) for f in FOLDERS) if os.path.isfile(p)), None)
         self._send(404 if data is None else 200, (data or b"").replace(b"__ROUGE_RUN__", RUN_ID) if name == "ui.html" else data or b"", ctype)
+
+    def _on_this_pc(self):
+        """Asked from this PC itself, not through something that passes requests on (Tailscale, a tunnel, a proxy)."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
+        return self.client_address[0].startswith("127.") and host in ("localhost", "127.0.0.1") \
+            and not any(k.lower().startswith(("x-forwarded", "forwarded", "tailscale", "cf-")) for k in self.headers)
+
+    def _signed_in(self):
+        lock, sent = door_lock(), re.search(r"(?:^|;\s*)rouge=([0-9a-f]{64})(?:;|$)", self.headers.get("Cookie") or "")
+        return bool(lock and sent) and hmac.compare_digest(sent[1], door_ticket(lock))
+
+    def _form(self):
+        size = min(int(self.headers.get("Content-Length") or 0), 4000)
+        return {k: v[0] for k, v in parse_qs(self.rfile.read(size).decode("utf-8", "replace")).items()}
+
+    def _door(self, mode, note="", code=200):
+        page = next(read_file(p) for p in (os.path.join(f, "password.html") for f in FOLDERS) if os.path.isfile(p))
+        self._send(code, page.replace(b"__MODE__", mode.encode()).replace(b"__NOTE__", note.encode()), "text/html; charset=utf-8",
+                   X_Frame_Options="DENY")
+
+    def _knock(self, path):
+        """Another device without a ticket: the password page, and nothing else."""
+        lock = door_lock()
+        if self.command == "POST" and path == "/login" and lock:
+            if not right_password(lock, self._form().get("password", "")):
+                return self._door("enter", "That's not the password.", 401)
+            return self._send(303, b"", "text/html", Location="/",
+                              Set_Cookie=f"rouge={door_ticket(lock)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")
+        if self.command == "GET" and path in ("/", "/index.html", "/login", "/password"):
+            return self._door("enter" if lock else "closed", code=401)
+        self._json({"error": "password needed: refresh the page"}, 401)
+
+    def _choose_password(self):
+        """/password, on this PC only. The Origin check keeps other websites open in the same browser from sending it."""
+        if self.command == "GET":
+            return self._door("choose")
+        form = self._form()
+        password = form.get("password", "")
+        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+            return self._json({"error": "not allowed: refresh the page"}, 403)
+        if len(password) < 8 or password != form.get("again"):
+            return self._door("choose", "Too short: at least 8 characters." if len(password) < 8 else "Those two weren't the same.", 400)
+        set_password(password)
+        self._door("saved")
 
     def _looks(self, body=None):
         """/looks/... -> the Looks helper, so pages opened from other machines reach it through Rouge's own address."""
@@ -2253,6 +2340,12 @@ class Handler(BaseHTTPRequestHandler):
         name, _, rest = path.removeprefix("/api/").partition("/")
         if not _own_name(self.headers.get("Host")) or (name in CHANGES and self.headers.get("X-Rouge") != "1"):
             self._json({"error": "not allowed: refresh the page"}, 403)
+        elif not self._on_this_pc() and not self._signed_in():
+            self._knock(path)
+        elif path == "/password" and self._on_this_pc():
+            self._choose_password()
+        elif path in ("/login", "/password"):               # signed in already
+            self._send(303, b"", "text/html", Location="/")
         elif path.startswith("/looks/"):
             size = int(self.headers.get("Content-Length") or 0)
             if size > 20_000_000:
@@ -2330,7 +2423,7 @@ def main():
         return show()
     os.makedirs(CACHE_DIR, exist_ok=True)
     DB = DbIndex(os.path.join(HERE, "index.db"))
-    WORDS = search_words.Words(DB, FOLDERS[::-1], os.path.join(os.path.dirname(HERE), "Viper.to Looks", "looks.db"))
+    WORDS = search_words.Words(DB, FOLDERS[::-1], os.path.join(HERE, "looks", "looks.db"))
     srv = ThreadingHTTPServer(("", PORT), Handler)          # all addresses: phones on the wifi too
     in_background(upkeep)
     print(f"Rouge is running at {url}")

@@ -28,7 +28,7 @@ NO_WINDOW, NEW_GROUP = 0x08000000, 0x00000200
 
 HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 ICON_DIR = os.path.join(getattr(sys, "_MEIPASS", HERE), "icons")
-LOOKS_VBS = os.path.join(HERE, "..", "Viper.to Looks", "Start Looks helper hidden.vbs")     # the picture-search helper
+LOOKS_VBS = os.path.join(HERE, "looks", "Start Looks helper hidden.vbs")     # the picture-search helper
 
 
 # ---------------------------------------------------------------- the app and its helper
@@ -198,7 +198,7 @@ for dll, name, result, *takes in (          # handles are 64 bits wide, so Pytho
 WM_TRAY, WM_TIMER, WM_CLOSE, WM_DESTROY = 0x8001, 0x0113, 0x0010, 0x0002
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 MF_DISABLED, MF_SEPARATOR = 0x0002, 0x0800
-OPEN, START, CLOSE = 1, 2, 3                # menu commands
+OPEN, START, CLOSE, PASSWORD = 1, 2, 3, 4                # menu commands
 
 
 class Tray:
@@ -254,7 +254,7 @@ class Tray:
     def menu(self):
         d, m, pt = self.watcher.describe(), user32.CreatePopupMenu(), W.POINT()
         lines = [d["threads"] and f"{d['threads']} in your search", f"App: {d['app']}", f"Thread feed: {d['feed']}"]
-        choices = [] if d["closing"] else [(OPEN, "Open Rouge"), (CLOSE, "Close Rouge")] if d["running"] \
+        choices = [] if d["closing"] else [(OPEN, "Open Rouge"), (PASSWORD, "Password for other devices"), (CLOSE, "Close Rouge")] if d["running"] \
             else [(OPEN, "Open Rouge")] if d["starting"] else [(START, "Start Rouge")]
         for text in filter(None, lines):
             user32.AppendMenuW(m, MF_DISABLED, 0, text)
@@ -277,6 +277,8 @@ class Tray:
             self.watcher.set(False, time.time())
         if command in (OPEN, START):
             in_background(open_in_browser)
+        if command == PASSWORD:
+            os.startfile(APP_URL + "password")
         if command == CLOSE:
             self.watcher.set(True, 0)
             in_background(self.close)
