@@ -1,15 +1,12 @@
-"""Rouge tray icon ("Rouge Tray.exe"): see and control the background Rouge app.
+"""Rouge's icon by the clock, part of Rouge itself: run() shows it until "Close Rouge" is chosen.
 
 The icon is Rouge's R; its dot shows the state (red fine, blinking red starting or closing, amber the thread feed
-isn't answering, no dot and a dimmed R = not running). Click it for a menu: thread count, app and feed status, and
-Open / Start / Close. "Open Rouge" opens it in the web browser, starting the engine first if needed.
+isn't answering). Click it for a menu: thread count, app and feed status, Open and Close.
 Icons come from the icons folder (make_icons.py).
 """
 import ctypes as C
-import json
 import os
-import socket
-import subprocess
+import signal
 import sys
 import threading
 import time
@@ -17,114 +14,48 @@ import urllib.error
 import urllib.request
 from ctypes import wintypes as W
 
-APP_URL, STATUS_URL = "http://localhost:8642/", "http://127.0.0.1:8642/api/status"
 SITE_URL = "https://viper.click/"           # the thread feed the app reads
-APP_EXE = "Rouge Engine.exe"                # the background engine, next to this exe
-START_GRACE = 45                            # seconds after a start before "not running" is shown
-START_WAIT = 90                             # seconds to wait for the engine before giving up on opening the page
-CLOSE_BLINK = 2.5                           # closing takes half a second: blink at least this long, so it's seen
+START_GRACE = 45                            # stop blinking after this many seconds, even if picture search isn't up
+CLOSE_BLINK = 1.5                           # closing is quick: blink at least this long, so it's seen
 BLINK, BLINK_MS = ("rouge", "rouge_nodot"), 500
-NO_WINDOW, NEW_GROUP = 0x08000000, 0x00000200
-
-HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
-ICON_DIR = os.path.join(getattr(sys, "_MEIPASS", HERE), "icons")
-LOOKS_VBS = os.path.join(HERE, "looks", "Start Looks helper hidden.vbs")     # the picture-search helper
-
-
-# ---------------------------------------------------------------- the app and its helper
-def ask(url, timeout):
-    """The JSON a local address answers with, or None."""
-    try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
-            return json.load(r)
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def run(*cmd):
-    try:
-        return subprocess.run(cmd, capture_output=True, creationflags=NO_WINDOW).stdout
-    except OSError:
-        return b""
+ICON_DIR = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "icons")
 
 
 def in_background(fn):
     threading.Thread(target=fn, daemon=True).start()
 
 
-def search_ready():
-    """The picture-search helper has loaded (or isn't part of this copy of Rouge)."""
-    return not os.path.exists(LOOKS_VBS) or bool((ask("http://127.0.0.1:8643/status", 2) or {}).get("ready"))
+def first_copy(name):
+    """True for the first Rouge with this name; Windows forgets the name when that one ends."""
+    kernel32.CreateMutexW(None, False, "Local\\" + name)
+    return C.get_last_error() != 183
 
 
-def start_helper():
-    """Start the picture-search helper if it isn't running (it holds ~5 GB of memory while up)."""
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        if os.path.exists(LOOKS_VBS) and s.connect_ex(("127.0.0.1", 8643)):
-            subprocess.Popen(["wscript.exe", LOOKS_VBS], close_fds=True, creationflags=NO_WINDOW)
-
-
-def open_in_browser():
-    """Open Rouge in the web browser, starting the engine (and picture search) first if needed."""
-    start_helper()
-    exe, end = os.path.join(HERE, APP_EXE), time.time() + START_WAIT
-    if not ask(STATUS_URL, 3):
-        if not os.path.exists(exe):
-            return
-        subprocess.Popen([exe, "--background"], cwd=HERE, close_fds=True, creationflags=NO_WINDOW | NEW_GROUP,
-                         env=dict(os.environ, BROWSER="cmd.exe /c rem %s"))     # the engine itself never opens a browser
-        while not ask(STATUS_URL, 3):
-            if time.time() > end:
-                return
-            time.sleep(0.7)
-    os.startfile(APP_URL)
-
-
-def close_app():
-    """Quit the engine and the picture-search helper (only its looks_server.py Python); the icon stays."""
-    run("taskkill", "/IM", APP_EXE, "/F")
-    run("powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-CimInstance Win32_Process -Filter \"Name like 'python%.exe' and CommandLine like '%looks_server.py%'\" "
-        "| Invoke-CimMethod -MethodName Terminate | Out-Null")
+def warn(text):
+    user32.MessageBoxW(None, text, "Rouge", 0x30)
 
 
 # ---------------------------------------------------------------- checks
 class Watcher:
-    """Background checks; the icon and menu only read what these threads find."""
+    """Background checks; the icon and menu only read what these threads find.
+    `state()` gives (sets in the library or None while it's still opening, picture search is ready)."""
 
-    def __init__(self):
-        self.lock = threading.Lock()
-        # when the current start began; 0 = nothing is starting. At sign-in the engine is launched just before
-        # this icon, so its process is already there.
-        self.started = time.time() if APP_EXE.lower().encode() in run("tasklist", "/FI", f"IMAGENAME eq {APP_EXE}", "/NH").lower() else 0
-        self.closing = False                # Close Rouge is at work
-        self.turn = 0                       # goes up when closing begins/ends: older answers are dropped
-        self.status = None                  # last /api/status reply, None = app not answering
+    def __init__(self, state):
+        self.state, self.began = state, time.time()
+        self.threads, self.waking, self.closing = None, True, False
         self.site = None                    # True / False / None = not checked yet
-        self.poke = threading.Event()
         in_background(self.watch_app)
         in_background(self.watch_site)
 
-    def set(self, closing, started):
-        with self.lock:
-            if closing != self.closing:
-                self.closing, self.status, self.turn = closing, None, self.turn + 1
-            self.started = started
-        self.poke.set()
-
     def watch_app(self):
         while True:
-            turn, status = self.turn, ask(STATUS_URL, 4)
-            starting = time.time() - self.started < START_GRACE
-            ready = status is not None and starting and search_ready()
-            with self.lock:
-                if turn == self.turn:
-                    self.status = status
-                    if ready:
-                        self.started = 0                       # all of Rouge is up
-            self.poke.wait(0.5 if starting else 4)
-            self.poke.clear()
+            try:
+                self.threads, ready = self.state()
+                if ready or time.time() - self.began > START_GRACE:
+                    self.waking = self.threads is None
+            except Exception:  # noqa: BLE001  asked again in a moment
+                pass
+            time.sleep(0.5 if self.waking else 4)
 
     def watch_site(self):
         req = urllib.request.Request(SITE_URL, method="HEAD", headers={
@@ -141,20 +72,16 @@ class Watcher:
 
     def describe(self):
         """What the icon and menu say."""
-        with self.lock:
-            status, site, closing, started = self.status, self.site, self.closing, self.started
-        waking = not closing and time.time() - started < START_GRACE       # engine or picture search not up yet
-        running = bool(status) and not closing
-        icon, word = ((None, "closing" if closing else "starting") if closing or waking else ("rouge_off", "not running") if not running
-                      else ("rouge_feed", "thread feed not answering") if site is False else ("rouge", "running fine"))
-        count = (status or {}).get("threads")
-        threads = f"{count:,} threads" if isinstance(count, int) else ""
-        return dict(running=running, starting=waking and not running, closing=closing, threads=threads,
+        up = self.threads is not None
+        icon, word = ((None, "closing") if self.closing else (None, "starting") if self.waking
+                      else ("rouge_feed", "thread feed not answering") if self.site is False else ("rouge", "running fine"))
+        threads = f"{self.threads:,} threads" if up else ""
+        return dict(up=up, closing=self.closing, threads=threads,
                     icon=icon,                                 # None: it blinks
                     tip=f"Rouge · {word}" + (f"\n{threads}" if threads else ""),
-                    app="Closing…" if closing else "Starting…" if waking and not running
-                    else "Running, picture search is loading…" if waking else "Running" if running else "Not running",
-                    feed="Checking…" if site is None else "Reachable" if site else "Not answering")
+                    app="Closing…" if self.closing else "Starting…" if not up
+                    else "Running, picture search is loading…" if self.waking else "Running",
+                    feed="Checking…" if self.site is None else "Reachable" if self.site else "Not answering")
 
 
 # ---------------------------------------------------------------- Win32 bits
@@ -190,6 +117,7 @@ for dll, name, result, *takes in (          # handles are 64 bits wide, so Pytho
         (user32, "SetForegroundWindow", INT, W.HWND),
         (user32, "SetTimer", PTR, W.HWND, C.c_size_t, W.UINT, PTR),
         (user32, "DestroyWindow", INT, W.HWND),
+        (user32, "MessageBoxW", INT, W.HWND, STR, STR, W.UINT),
         (kernel32, "CreateMutexW", W.HANDLE, PTR, W.BOOL, STR),
         (kernel32, "GetModuleHandleW", W.HMODULE, STR)):
     fn = getattr(dll, name)
@@ -198,20 +126,21 @@ for dll, name, result, *takes in (          # handles are 64 bits wide, so Pytho
 WM_TRAY, WM_TIMER, WM_CLOSE, WM_DESTROY = 0x8001, 0x0113, 0x0010, 0x0002
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 MF_DISABLED, MF_SEPARATOR = 0x0002, 0x0800
-OPEN, START, CLOSE, PASSWORD = 1, 2, 3, 4                # menu commands
+OPEN, PASSWORD, CLOSE = 1, 2, 3                          # menu commands
 
 
 class Tray:
     """Notification-area icon with its own hidden window and message loop."""
 
-    def __init__(self, watcher):
-        self.watcher, self.icons, self.shown, self.beat = watcher, {}, None, 0
+    def __init__(self, watcher, url, close):
+        self.watcher, self.url, self.close_app = watcher, url, close
+        self.icons, self.shown, self.beat = {}, None, 0
         self.proc = WNDPROC(self.on_message)                   # keep a reference
-        wc = WNDCLASSW(lpfnWndProc=self.proc, lpszClassName="ViperToStatusTray", hInstance=kernel32.GetModuleHandleW(None))
+        wc = WNDCLASSW(lpfnWndProc=self.proc, lpszClassName="RougeTray", hInstance=kernel32.GetModuleHandleW(None))
         user32.RegisterClassW(C.byref(wc))
         self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
-        self.hwnd = user32.CreateWindowExW(0, wc.lpszClassName, "Rouge Tray", 0, 0, 0, 0, 0, None, None, wc.hInstance, None)
-        self.show(NIM_ADD, "rouge_off", "Rouge")
+        self.hwnd = user32.CreateWindowExW(0, wc.lpszClassName, "Rouge", 0, 0, 0, 0, 0, None, None, wc.hInstance, None)
+        self.show(NIM_ADD, "rouge", "Rouge")
         user32.SetTimer(self.hwnd, 1, BLINK_MS, None)          # icon, blink + tooltip
 
     def show(self, action, icon, tip):
@@ -238,12 +167,12 @@ class Tray:
                 self.beat += 1
                 self.refresh()
             elif msg == self.taskbar_created:                  # Explorer restarted
-                self.show(NIM_ADD, "rouge_off", "Rouge")
+                self.show(NIM_ADD, "rouge", "Rouge")
                 self.shown = None
             elif msg == WM_CLOSE:
                 user32.DestroyWindow(hwnd)
             elif msg == WM_DESTROY:
-                self.show(NIM_DELETE, "rouge_off", "")
+                self.show(NIM_DELETE, "rouge", "")
                 user32.PostQuitMessage(0)
             else:
                 return user32.DefWindowProcW(hwnd, msg, wp, lp)
@@ -254,15 +183,16 @@ class Tray:
     def menu(self):
         d, m, pt = self.watcher.describe(), user32.CreatePopupMenu(), W.POINT()
         lines = [d["threads"] and f"{d['threads']} in your search", f"App: {d['app']}", f"Thread feed: {d['feed']}"]
-        choices = [] if d["closing"] else [(OPEN, "Open Rouge"), (PASSWORD, "Password for other devices"), (CLOSE, "Close Rouge")] if d["running"] \
-            else [(OPEN, "Open Rouge")] if d["starting"] else [(START, "Start Rouge")]
+        choices = [] if d["closing"] else [(OPEN, "Open Rouge"), (PASSWORD, "Password for other devices")] if d["up"] else []
+        if not d["closing"]:
+            choices.append((CLOSE, "Close Rouge"))
         for text in filter(None, lines):
             user32.AppendMenuW(m, MF_DISABLED, 0, text)
         if choices:                                            # nothing to click until closing is done
             user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
         for command, text in choices:
             user32.AppendMenuW(m, 0, command, text)
-        if choices and not d["starting"]:
+        if d["up"] and choices:
             user32.SetMenuDefaultItem(m, choices[0][0], False)
         user32.GetCursorPos(C.byref(pt))
         user32.SetForegroundWindow(self.hwnd)
@@ -272,30 +202,23 @@ class Tray:
         self.refresh()
 
     def do(self, command):
-        """Start and close run beside the icon, so it can blink (and be clicked) meanwhile."""
-        if command == START:
-            self.watcher.set(False, time.time())
-        if command in (OPEN, START):
-            in_background(open_in_browser)
-        if command == PASSWORD:
-            os.startfile(APP_URL + "password")
-        if command == CLOSE:
-            self.watcher.set(True, 0)
+        if command in (OPEN, PASSWORD):
+            os.startfile(self.url + ("/password" if command == PASSWORD else ""))
+        if command == CLOSE:                                   # beside the icon, so it can blink meanwhile
+            self.watcher.closing = True
             in_background(self.close)
 
     def close(self):
         seen = time.time() + CLOSE_BLINK
         try:
-            close_app()
+            self.close_app()
             time.sleep(max(0, seen - time.time()))
         finally:
-            self.watcher.set(False, 0)
+            user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
 
 
-def main():
-    kernel32.CreateMutexW(None, False, "Local\\ViperToStatusPanel")
-    if C.get_last_error() == 183:                              # one icon only: a second launch just leaves
-        return
+def run(url, state, close):
+    """Show the icon and answer its menu; returns once Rouge should end. `close()` is called just before."""
     try:
         C.windll.shcore.SetProcessDpiAwareness(2)
         ux = C.WinDLL("uxtheme")                               # the menu follows Windows' dark mode (undocumented calls)
@@ -303,12 +226,9 @@ def main():
         ux[136]()
     except Exception:  # noqa: BLE001  plain light menu is fine too
         pass
-    Tray(Watcher())
+    icon = Tray(Watcher(state), url, close)
+    signal.signal(signal.SIGINT, lambda *_: icon.do(CLOSE))    # Ctrl+C, when run from a console
     msg = W.MSG()
     while user32.GetMessageW(C.byref(msg), None, 0, 0) > 0:
         user32.TranslateMessage(C.byref(msg))
         user32.DispatchMessageW(C.byref(msg))
-
-
-if __name__ == "__main__":
-    main()

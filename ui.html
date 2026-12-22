@@ -1254,6 +1254,7 @@ function watchReading(token) {
     el.hidden = done && !fresh;
     el.textContent = done ? `All ${total} sets of ${who} read. `
       : idle > 5 ? `Reading ${who}'s pictures stopped at ${num(now.done)} of ${total} sets. Search again to carry on. `
+      : now.paused ? `Waiting for ComfyUI to finish before reading more of ${who}'s pictures: ${num(now.done)} of ${total} sets so far. `
       : now.looked < now.total ? `Quick look through ${who}'s sets: ${num(now.looked)} of ${total}, ${num(now.pictures)} pictures so far. `
       : `Reading all of ${who}'s pictures: ${num(now.done)} of ${total} sets, ${num(now.pictures)} pictures so far. `;
     if (!fresh) return;

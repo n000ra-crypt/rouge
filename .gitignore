@@ -11,24 +11,25 @@
 !/real_words.txt.gz
 !/ui.html
 !/password.html
-!/viper_status.pyw
+!/tray.py
+!/search_setup.py
 !/make_icons.py
 !/icons/
 !/logos/
 /logos/*
 !/logos/README.txt
-!/Rouge Engine.spec
-!/Rouge Tray.spec
+!/Rouge.spec
+!/version.txt
+!/Rouge.iss
+!/installer.txt
 !/Rebuild.bat
 !/Launch Rouge.bat
-!/Start Rouge hidden.vbs
 !/Restore favourites.py
 !/Restore removed sets.py
 !/looks/
 /looks/*
 !/looks/README.md
 !/looks/requirements.txt
-!/looks/Start Looks helper hidden.vbs
 !/looks/deep_store.py
 !/looks/faces.py
 !/looks/looks_index.py

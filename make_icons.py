@@ -1,10 +1,10 @@
 r"""Draws Rouge's icons into icons\ (run again after changing a colour or the font).
 
-    python make_icons.py            -> icons\rouge.ico (+ tray state icons) and rouge_512.png
+    python make_icons.py            -> icons\rouge.ico (+ tray state icons), rouge_512.png and the installer's two pictures
 
 The mark: a bone "R" in Clash Display Semibold with the lipstick-red dot from the
 wordmark, on the warm black of the After Dark pages. The tray versions only change
-the dot (and dim the R when the app is off), so the icon still says "Rouge".
+the dot, so the icon still says "Rouge".
 """
 
 import os
@@ -20,14 +20,12 @@ BLACK = (12, 9, 8)          # #0c0908  page background
 BONE = (242, 233, 223)      # #f2e9df  text
 RED = (224, 33, 63)         # #e0213f  lipstick red (bright)
 AMBER = (226, 160, 40)      # feed not answering
-DIM = (118, 106, 98)        # app off
 
 # name -> (letter colour, dot colour or None)
 VARIANTS = {
     "rouge": (BONE, RED),               # running fine (also the exe + page icon)
     "rouge_feed": (BONE, AMBER),        # running, thread feed not answering
     "rouge_nodot": (BONE, None),        # the other half of the blink while it starts or closes
-    "rouge_off": (DIM, None),           # not running
 }
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 M = 1024                                # master size; every size is drawn from it
@@ -67,6 +65,18 @@ def master(letter_col, dot_col, small):
     return im
 
 
+def wordmark(size):
+    """"Rouge" with its red dot, cut to its edges."""
+    f = ImageFont.truetype(font_path(), size)
+    l, t, r, b = f.getbbox("Rouge")
+    base, dot = f.getbbox("R")[3] - t, round(size * 0.17)
+    im = Image.new("RGBA", (r - l + round(size * 0.05) + dot, b - t), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.text((-l, -t), "Rouge", font=f, fill=BONE + (255,))
+    d.ellipse((im.width - dot, base - dot, im.width - 1, base - 1), fill=RED + (255,))
+    return im
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     for name, (lc, dc) in VARIANTS.items():
@@ -76,6 +86,12 @@ def build():
                         sizes=[(s, s) for s in SIZES], append_images=frames[:-1])
         if name == "rouge":
             big.resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, "rouge_512.png"))
+    word = wordmark(300).rotate(90, expand=True)             # the installer's first and last page: "Rouge." going up the side
+    side = Image.new("RGBA", (534, 1022), BLACK + (255,))
+    word = word.resize((round(word.width * 880 / word.height), 880), Image.LANCZOS)
+    side.alpha_composite(word, ((534 - word.width) // 2, 71))
+    side.save(os.path.join(OUT, "setup_side.png"))
+    master(BONE, RED, False).resize((320, 320), Image.LANCZOS).save(os.path.join(OUT, "setup_small.png"))
     print("icons written to", OUT)
 
 

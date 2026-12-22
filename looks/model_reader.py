@@ -4,8 +4,9 @@ finds, 31% without enlarging; about ten times faster than fetching full sizes).
 
 Started by the Looks helper when a search needs it; the newest search goes first, and of each set
 first a quick look at 16 pictures, then the rest. Quits after 5 idle
-minutes, which frees the graphics card. Pictures are read in memory and thrown away. Counts only in
-model_reader.log.
+minutes, which frees the graphics card. While ComfyUI is working it steps aside: the models leave
+the graphics card and it waits until ComfyUI has been quiet for half a minute. Pictures are read in
+memory and thrown away. Counts only in model_reader.log.
 """
 import json
 import os
@@ -28,6 +29,7 @@ import picture_net as N  # noqa: E402
 
 ROUGE = os.path.dirname(HERE)
 IDLE = 300                # seconds without work before it quits
+COMFY_QUIET = 30          # seconds ComfyUI must be without work before reading goes on (another job often follows)
 FIRST_LOOK = 16           # pictures of every set read first, so a big model shows broad results early
 AHEAD = 600               # about this many pictures fetched ahead of the graphics card
 DOWNLOADERS = 24          # over all sites; picture_net.py has the limits per site
@@ -53,24 +55,6 @@ def take_lock():
     except OSError:
         sys.exit(0)                       # one is already at work
     return f
-
-
-def close_with_rouge():
-    """Quit when the Looks helper that started this is gone (Rouge was closed). A set cut short simply
-    stays in the queue for the next search."""
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    helper = k32.OpenProcess(0x00100000, False, os.getppid())      # may only wait for it, nothing else
-
-    def watch():
-        if helper:
-            k32.WaitForSingleObject(helper, 0xFFFFFFFF)
-        log("Rouge was closed, closing too")
-        os._exit(0)
-    threading.Thread(target=watch, daemon=True).start()
 
 
 def limit_processor():
@@ -105,8 +89,12 @@ def borrow_rouge_code():
 
 
 class Reader:
+    limited = False
+
     def __init__(self):
-        limit_processor()
+        if not Reader.limited:            # once: it is loaded again after every pause
+            limit_processor()
+            Reader.limited = True
         import torch
         from transformers import AutoModel, AutoProcessor
         import faces as F
@@ -158,6 +146,33 @@ class Reader:
         return list(zip(vecs, tags, faces))
 
 
+def wait_for_comfy():
+    """Wait while ComfyUI is working, then until it has been quiet for a moment. Returns the seconds waited."""
+    if not D.comfy_busy():
+        return 0
+    log("ComfyUI is working, waiting")
+    start = quiet = time.time()
+    while time.time() - quiet < COMFY_QUIET:
+        time.sleep(2)
+        if D.comfy_busy():
+            quiet = time.time()
+    log(f"ComfyUI is done, going on after {(time.time() - start) / 60:.1f} minutes")
+    return time.time() - start
+
+
+def load_reader():
+    wait_for_comfy()
+    return when_free("loading", Reader)
+
+
+def free_card():
+    """Give the graphics card back. The caller has already let go of the reader."""
+    import gc
+    import torch
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
 def when_free(what, fn):
     """Run fn; when the graphics card is full (ComfyUI...), wait for room instead of giving up."""
     for turn in range(60):
@@ -178,13 +193,15 @@ def when_free(what, fn):
 
 def main():
     lock = take_lock()  # noqa: F841 - held until exit
-    close_with_rouge()
+    # the helper goes when Rouge is closed; a set cut short simply stays in the queue for the next search
+    D.close_with_parent(lambda: log("Rouge was closed, closing too"))
     db = D.connect()
     log("started,", db.execute("SELECT COUNT(*) FROM todo").fetchone()[0], "sets waiting")
     V = borrow_rouge_code()
     N.log = log
     galleries, downloads = ThreadPoolExecutor(4), ThreadPoolExecutor(DOWNLOADERS)
-    ready = ThreadPoolExecutor(1).submit(lambda: when_free("loading", Reader))   # loads while pictures come in
+    loader = ThreadPoolExecutor(1)
+    ready = loader.submit(load_reader)            # loads while pictures come in
 
     def fetch(tid, first, have):
         """(pictures in the set, [(record, address, download)]) or None when the feed didn't answer.
@@ -224,7 +241,7 @@ def main():
                 line.append((tid, not looked, galleries.submit(fetch, tid, not looked, have)))
                 load += 170 if looked else FIRST_LOOK
         if not line:
-            if time.time() - last_work > IDLE:
+            if time.time() - last_work > IDLE or D.comfy_busy():      # don't sit on the graphics card for nothing
                 log(f"nothing left to read, closing ({sets_done} sets, {pics_done} pictures this time)")
                 return
             time.sleep(1)
@@ -236,7 +253,6 @@ def main():
             total, items = job.result() or (0, None)
             group.append((tid, first, total, items))
             size += len(items or [])
-        reader = ready.result()
         flat = [(g, im, u, d) for g, (_, _, _, items) in enumerate(group) for im, u, d in items or []]
         rows, passing, loaded = [[] for _ in group], [0] * len(group), [0] * len(group)
         for k in range(0, len(flat), CHUNK):
@@ -245,6 +261,14 @@ def main():
                 passing[g] += p is N.TRY_AGAIN
             got = [x for x in got if x[3] is not None and x[3] is not N.TRY_AGAIN]
             if got:
+                before = time.time()
+                reader = ready.result()
+                while D.comfy_busy():             # step aside: models off the graphics card until it is done
+                    reader = ready = None
+                    free_card()
+                    ready = loader.submit(load_reader)
+                    reader = ready.result()
+                t0 += time.time() - before        # waiting and loading don't count in the pace
                 pics = [p for _, _, _, p in got]
                 for (g, im, u, _), r in zip(got, when_free("reading", lambda: reader.read(pics))):
                     rows[g].append((u, im, r))

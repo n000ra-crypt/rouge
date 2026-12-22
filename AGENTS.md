@@ -1,11 +1,14 @@
 # Rules for editing this project
 
-Rouge starts hidden at Windows sign-in. Don't break that:
+Rouge is one program, `Rouge.exe` (`viper_app.py` + `tray.py`). Don't break that:
 
+- Double-click starts everything and opens the page; a second double-click only opens the page. "Close Rouge" in the tray
+  menu ends everything, the picture-search helper included. Rouge doesn't start at Windows sign-in (the user's choice).
+- Rouge is for ordinary people: no command window may ever show. Programs it starts get no window (`0x08000000`), and long jobs
+  show a progress bar (`search_setup.py`; `Rouge.iss` shows the same one inside the installer).
 - Keep the `--background` flag in `viper_app.py`: with it, the app must never
   call `webbrowser.open`. Keep the port default 8642.
-- Keep `/api/status` returning `threads` and `probe_pos` — the tray panel
-  (`viper_status.pyw`) reads them.
+- Never put `logos/` or the intro film in the exe: it is public, and they aren't ours. Rouge reads them next to the exe.
 - Everything comes from the forum's thread feed,
   `https://viper.click/vr.php?t=<thread number>` (`fetch_feed`, `_parse_feed`).
   viper.to itself is blocked on this connection; the app no longer uses it
@@ -21,11 +24,8 @@ Rouge starts hidden at Windows sign-in. Don't break that:
 - Keep `Prober.watch()`: after the full crawl it looks for brand-new threads
   every `WATCH_EVERY` s. Never let the prober just stop once all numbers are
   checked — new threads appear above the newest known one every day.
-- Don't rename `Rouge Engine.exe`, `Rouge Tray.exe`, `Start Rouge hidden.vbs`
-  or the two `.spec` files; the startup entry and `Rebuild.bat` use those names.
 - After changing a `.py` file, rebuild with `Rebuild.bat`. `ui.html` and
   `logos/` changes need no rebuild.
-- The status panel must never open a browser.
 - `ui.html` contains `__ROUGE_RUN__`; the engine swaps in the time it was started (`RUN_ID`). The intro plays once per start, per browser. Keep both.
 
 ## Search words and model names (2026-12-21)

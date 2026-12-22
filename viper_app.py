@@ -4,9 +4,10 @@
 Keeps its own SQLite/FTS5 index from the forum's gallery feed on viper.click, watches for new threads in the
 background, shows sets as galleries and passes pictures through a disk cache.
 
-Usage:  python viper_app.py [port] [--background]     (default port 8642)
+Usage:  python viper_app.py [port] [--background]     (default port 8642; search_setup.py has two more)
 Importing this file starts nothing: the picture-search programs borrow its feed and picture-host code.
 """
+import ctypes
 import gzip
 import hashlib
 import hmac
@@ -42,7 +43,7 @@ import search_words
 
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
-BACKGROUND = "--background" in sys.argv[1:]     # started hidden at sign-in: never open a browser
+BACKGROUND = "--background" in sys.argv[1:]     # start without opening the page
 PORT = int(next((a for a in sys.argv[1:] if a.isdigit()), 8642))
 RUN_ID = str(int(time.time())).encode()         # which start of Rouge this is: ui.html plays the intro once per start
 # in the exe: the library and the cache sit next to it, not in the temporary unpack folder
@@ -2385,15 +2386,35 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---- start-up ------------------------------------------------------------------------------------
 
-def start_tray_icon():
-    """Start "Rouge Tray.exe" unless its mutex says it's already up."""
-    import ctypes
-    k32, exe = ctypes.windll.kernel32, os.path.join(HERE, "Rouge Tray.exe")
-    up = k32.OpenMutexW(0x00100000, False, "Local\\ViperToStatusPanel")
-    if up:
-        k32.CloseHandle(up)
-    elif os.path.exists(exe):
-        subprocess.Popen([exe], cwd=HERE, close_fds=True, creationflags=0x00000008 | 0x00000200)     # detached, own group
+class Helper:
+    """The picture-search helper (looks folder, optional; ~5 GB of memory): runs for as long as Rouge does."""
+    folder, program = os.path.join(HERE, "looks"), None
+
+    def start(self):
+        """With the Python named in looks/python.txt, else the normal one."""
+        script = os.path.join(self.folder, "looks_server.py")
+        if not os.path.exists(script) or answers(urlsplit(LOOKS_URL).port):
+            return
+        named = attempt(lambda: read_file(os.path.join(self.folder, "python.txt")).decode("utf-8-sig").splitlines()[0].strip())
+        self.program = subprocess.Popen([named or "pythonw.exe", "-I", script, "--with-rouge"], cwd=self.folder, close_fds=True,
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        creationflags=0x08000000)       # no window
+
+    def ready(self):
+        """It has loaded, or it isn't part of this copy of Rouge."""
+        if self.program is None and not answers(urlsplit(LOOKS_URL).port):
+            return True
+        return bool((attempt(lambda: json.load(urllib.request.urlopen(LOOKS_URL + "/status", timeout=2))) or {}).get("ready"))
+
+    def stop(self):
+        if self.program:
+            self.program.terminate()
+            attempt(self.program.wait, 5)       # its port is free again before Rouge can be opened anew
+
+
+def answers(port):
+    """Is something listening on this port of this PC?"""
+    return attempt(lambda: socket.create_connection(("127.0.0.1", port), 1).close() or True, default=False)
 
 
 def upkeep():
@@ -2414,21 +2435,44 @@ def upkeep():
 
 
 def main():
-    global DB, WORDS
-    url = f"http://localhost:{PORT}"
+    """One program: the engine, the icon by the clock, and the page in the browser."""
+    import tray                             # here, as the picture-search programs import this file without it
+    if "--get-picture-search" in sys.argv or "--read-new-pictures" in sys.argv:     # a job of its own, with its own window
+        import search_setup
+        return search_setup.main(tray.first_copy, os.path.join(tray.ICON_DIR, "rouge.ico"))
+    url, helper = f"http://localhost:{PORT}", Helper()
     show = (lambda: None) if BACKGROUND else (lambda: webbrowser.open(url))
-    attempt(start_tray_icon)
-    if attempt(lambda: socket.create_connection(("127.0.0.1", PORT), 1).close() or True):
-        print(f"Rouge is already running at {url}")         # never let two copies write index.db at once
-        return show()
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    DB = DbIndex(os.path.join(HERE, "index.db"))
-    WORDS = search_words.Words(DB, FOLDERS[::-1], os.path.join(HERE, "looks", "looks.db"))
-    srv = ThreadingHTTPServer(("", PORT), Handler)          # all addresses: phones on the wifi too
-    in_background(upkeep)
-    print(f"Rouge is running at {url}")
-    show()
-    srv.serve_forever()
+    if getattr(sys, "frozen", False):       # programs started from the exe look for their own DLLs, not in its unpack folder
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    if not tray.first_copy(f"Rouge-{PORT}") or answers(PORT):   # never let two copies write index.db at once
+        print(f"Rouge is already running at {url}")
+        for _ in range(90):                                     # the other one may still be starting
+            if answers(PORT):
+                return show()
+            time.sleep(1)
+        return
+
+    def start():
+        global DB, WORDS
+        try:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            srv = ThreadingHTTPServer(("", PORT), Handler)      # all addresses: phones on the wifi too
+            db = DbIndex(os.path.join(HERE, "index.db"))
+            WORDS = search_words.Words(db, FOLDERS[::-1], os.path.join(HERE, "looks", "looks.db"))
+            DB = db
+        except Exception as e:  # noqa: BLE001  there is no window to read this in
+            log_line(f"start: {type(e).__name__}: {e}")
+            tray.warn(f"Rouge couldn't start.\n\n{e}")
+            os._exit(1)
+        in_background(upkeep)
+        attempt(helper.start)
+        print(f"Rouge is running at {url}")
+        show()
+        srv.serve_forever()
+
+    in_background(start)
+    tray.run(url, lambda: (DB.count(), helper.ready()) if DB else (None, False), helper.stop)
+    os._exit(0)                             # the background jobs never end by themselves
 
 
 if __name__ == "__main__":

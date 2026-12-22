@@ -1,26 +1,20 @@
 @echo off
-rem Rebuilds "Rouge Engine.exe" and "Rouge Tray.exe" after you edit the .py files,
-rem then starts them again in the background. ui.html edits need no rebuild:
-rem just refresh the page. Icons: run "python make_icons.py" first if you changed them.
+rem Rebuilds Rouge.exe after you edit the .py files, then starts it again without opening the page.
+rem ui.html edits need no rebuild: just refresh the page. Icons: run "python make_icons.py" first if you changed them.
 cd /d "%~dp0"
 
 echo Checking the code before touching anything...
-python -m py_compile viper_app.py || goto broken
-python -m py_compile viper_status.pyw || goto broken
-
-echo Stopping the running copy...
-taskkill /IM "Rouge Engine.exe" /F >nul 2>&1
-taskkill /IM "Rouge Tray.exe" /F >nul 2>&1
-timeout /t 2 /nobreak >nul
+python -m py_compile viper_app.py tray.py search_setup.py || goto broken
 
 echo Building...
-python -m PyInstaller --noconfirm "Rouge Engine.spec" || goto failed
-python -m PyInstaller --noconfirm "Rouge Tray.spec" || goto failed
-copy /Y "dist\Rouge Engine.exe" . >nul || goto failed
-copy /Y "dist\Rouge Tray.exe" . >nul || goto failed
+python -m PyInstaller --noconfirm Rouge.spec || goto failed
 
-echo Starting it again in the background...
-wscript "Start Rouge hidden.vbs"
+echo Swapping the running copy...
+taskkill /IM Rouge.exe /F >nul 2>&1
+timeout /t 2 /nobreak >nul
+copy /Y "dist\Rouge.exe" . >nul || goto failed
+
+start "" Rouge.exe --background
 echo Done.
 timeout /t 3 >nul
 exit /b 0
@@ -33,7 +27,6 @@ exit /b 1
 
 :failed
 echo.
-echo The build failed. The previous version is still in place - starting it again.
-wscript "Start Rouge hidden.vbs"
+echo That didn't work (see above). Your Rouge.exe is still the previous version.
 pause
 exit /b 1

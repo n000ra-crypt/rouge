@@ -1,0 +1,13 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(1, 0, 0, 0), prodvers=(1, 0, 0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('FileDescription', 'Rouge'),
+      StringStruct('FileVersion', '1.0.0'),
+      StringStruct('ProductName', 'Rouge'),
+      StringStruct('ProductVersion', '1.0.0'),
+      StringStruct('OriginalFilename', 'Rouge.exe'),
+      StringStruct('Comments', 'https://github.com/n000ra-crypt/rouge')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

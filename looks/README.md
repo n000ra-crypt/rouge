@@ -5,21 +5,21 @@ It needs an NVIDIA graphics card, about 5 GB of memory while it runs, and Python
 
 ## Set up
 
-1. Install PyTorch with CUDA (<https://pytorch.org>), then `pip install -r looks/requirements.txt`.
-2. Put these models in `looks/model/`. They aren't part of this repository and have their own licences:
+The installer does all of this. By hand: `Rouge.exe --get-picture-search` (or `python viper_app.py --get-picture-search`). It gets,
+about 7.5 GB in all:
 
-   | Folder | What goes in it |
-   | --- | --- |
-   | `siglip2-large-patch16-384/` | all files of `google/siglip2-large-patch16-384` (Hugging Face) |
-   | `wd-eva02-large-tagger-v3/` | `config.json`, `model.safetensors`, `selected_tags.csv` of `SmilingWolf/wd-eva02-large-tagger-v3` (Hugging Face) |
-   | `faces/` | `face_yolov8m.pt` (ADetailer), `face_landmarker.task` (MediaPipe), `enet_b0_8_va_mtl.onnx` (HSEmotion) |
+- its own copy of Python 3.13, PyTorch with CUDA and the libraries in `requirements.txt`, into `looks/python/`
+- the models, into `looks/model/` (`search_setup.py` lists every address). They aren't part of this repository and have their own
+  licences: `google/siglip2-large-patch16-384`, `SmilingWolf/wd-eva02-large-tagger-v3`, `face_yolov8m.pt` (ADetailer),
+  `face_landmarker.task` (MediaPipe) and `enet_b0_8_va_mtl.onnx` (HSEmotion)
 
-3. If the Python to use isn't the normal one, write the full path of its `pythonw.exe` in `looks/python.txt`.
-4. Run `python looks/looks_index.py` once Rouge has collected some sets. It reads the small preview pictures, keeps only
-   numbers about them, and can be stopped and started again at any time. Run it now and then for new sets.
-   Add `--thumb-faces` to read faces as well, which searches like "smiling" over the whole library need.
+To use another Python, write the full path of its `pythonw.exe` in `looks/python.txt`.
 
-`Start Rouge hidden.vbs` and the tray icon start the helper together with Rouge.
+Once Rouge has collected some sets, choose "Read new pictures" in the Start menu
+(`Rouge.exe --read-new-pictures`). It reads the small preview pictures and the faces in them, keeps
+only numbers about them, and can be stopped and started again at any time. Run it now and then for new sets.
+
+Rouge starts the helper by itself and stops it when you close Rouge.
 
 ## Files
 

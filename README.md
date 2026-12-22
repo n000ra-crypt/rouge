@@ -8,17 +8,25 @@ It runs on your own Windows PC and opens in the browser. Adults only.
 This repository holds the code only: no library, no studio logo files, no intro film. The pictures, names and logos in the
 screenshots belong to their owners and are only there to show the app.
 
-## Run
+## Install
 
-Needs Python 3.14 (the version it is made and tested with).
+Get one of these from the [latest release](https://github.com/n000ra-crypt/rouge/releases/latest):
+
+- **`Rouge.Setup.exe`**: the installer. You choose the folder, and it also sets up picture search, which needs an NVIDIA graphics
+  card, about 14 GB of space and 7.5 GB of downloads (Python, PyTorch and the models, each from its own makers).
+- **`Rouge.exe`**: just the program, without picture search. Put it in a folder of its own and double-click it.
+
+The page opens in your browser and Rouge's icon appears by the clock: click it to open the page again or to close Rouge. The
+library starts empty, fills up by itself, newest sets first, and is kept in Rouge's folder. For picture search, choose
+"Read new pictures" in the Start menu once Rouge has found some sets, and again now and then.
+
+Neither file is signed, so Windows may warn about them. You can run the code instead, with Python 3.14:
 
     pip install -r requirements.txt
     python viper_app.py
 
-Then open <http://localhost:8642>. The library starts empty and fills up by itself, newest sets first.
-
-For everyday use, `Rebuild.bat` builds `Rouge Engine.exe` (the server) and `Rouge Tray.exe` (the icon by the clock,
-with Open / Start / Close). `Start Rouge hidden.vbs` starts both without a window, for example at sign-in.
+`Rebuild.bat` makes `Rouge.exe` from the code, and `Rouge.iss` makes the installer ([Inno Setup](https://jrsoftware.org/isinfo.php) 6).
+`Rouge.exe --background` starts Rouge without opening the page.
 
 ### On a phone
 
@@ -96,7 +104,8 @@ kept in `cache/`.
 | `name_finder.py` | Works out who a set shows when its title is unclear |
 | `real_words.txt.gz` | Everyday words, so a correct word is never "corrected" |
 | `ui.html`, `password.html` | The whole page, and the one that asks other devices for the password |
-| `viper_status.pyw` | The tray icon |
+| `tray.py` | The icon by the clock |
+| `search_setup.py` | Sets up picture search and reads new pictures, with a progress bar |
 | `make_icons.py`, `icons/` | The icons, and what draws them |
 | `looks/` | The optional picture search |
 | `Restore favourites.py`, `Restore removed sets.py` | Bring back saved favourites, or sets that were taken out |

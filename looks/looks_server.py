@@ -14,7 +14,7 @@ fingerprints looks_index.py stored in looks.db.
          match, with the same cut-offs as GET /search. With "strict", every picture of those sets
          that model_reader.py has read (deep.db) takes part, not just the previews; "read": true
          also has the unread ones read now. "read" in the answer: {"key", "total", "done", ...}.
-  GET /reading?key=<key> -> {"total": 40, "done": 12, "pictures": 1890, "running": true}
+  GET /reading?key=<key> -> {"total": 40, "done": 12, "pictures": 1890, "running": true, "paused": false}
   GET /status -> {"ready": true, "pictures": 812345, "sets": 210000, "faces": ..., "face_sets": ...}
 
 Tag words (tagger.py: "sunglasses", "red dress", "ponytail", "bikini"...) are matched against the
@@ -373,9 +373,9 @@ def reading(key):
         seen = dict(D.select(db, "SELECT tid, COUNT(*) FROM pics WHERE tid IN ({}) GROUP BY tid", tids))
     finally:
         db.close()
+    running = _reader_proc is not None and _reader_proc.poll() is None
     return {"key": key, "total": len(tids), "done": len(have), "looked": len(set(have) | set(seen)),
-            "pictures": sum(seen.values()),
-            "running": _reader_proc is not None and _reader_proc.poll() is None}
+            "pictures": sum(seen.values()), "running": running, "paused": running and D.comfy_busy()}
 
 
 def person_search(q, strict, limit, tids, read):
@@ -676,6 +676,8 @@ if __name__ == "__main__":
     except OSError:
         print("Already running - this copy quits.", flush=True)
         sys.exit(0)
+    if "--with-rouge" in sys.argv:       # started by Rouge: never outlive it
+        D.close_with_parent(lambda: None)
     load()
     threading.Thread(target=reloader, daemon=True).start()
     threading.Thread(target=set_worker, daemon=True).start()

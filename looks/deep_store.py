@@ -4,13 +4,58 @@ looks.db knows the ~4 preview pictures of every set. deep.db knows EVERY picture
 belong to a model somebody searched for together with a look. The Looks helper queues those sets
 (table todo) and starts model_reader.py, which reads them; next time the answer is instant.
 """
+import ctypes
+import json
 import os
+import socket
 import sqlite3
+import threading
 import time
+import urllib.request
+from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEEP_DB = os.environ.get("ROUGE_DEEP_DB") or os.path.join(HERE, "deep.db")
 RETRY_AFTER = 6 * 3600          # a set that wouldn't load is tried again after this long
+COMFY = os.environ.get("ROUGE_COMFY") or "http://127.0.0.1:8188"      # ComfyUI shares the graphics card
+
+
+_comfy_gone = 0.0               # when ComfyUI was last found closed
+
+
+def close_with_parent(note):
+    """Quit, after note(), when the program that started this one is gone."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    parent = k32.OpenProcess(0x00100000, False, os.getppid())      # may only wait for it, nothing else
+
+    def watch():
+        if parent:
+            k32.WaitForSingleObject(parent, 0xFFFFFFFF)
+        note()
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def comfy_busy():
+    """True while ComfyUI on this PC has a job running or waiting. Closed or not installed: False."""
+    global _comfy_gone
+    if time.time() - _comfy_gone < 10:
+        return False                # closed a moment ago; Windows is slow to say so, don't ask every time
+    host, port = COMFY.split("//")[1].split(":")
+    try:
+        socket.create_connection((host, int(port)), timeout=0.3).close()
+    except OSError:
+        _comfy_gone = time.time()
+        return False
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(COMFY + "/prompt", timeout=3) as r:
+            return json.load(r)["exec_info"]["queue_remaining"] > 0
+    except TimeoutError:
+        return True                 # it is there but too busy to answer
+    except (OSError, ValueError, KeyError, TypeError):
+        return False                # something else lives at that address
 
 
 def connect():
