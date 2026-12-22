@@ -1,2 +1,5 @@
 Pillow>=12
-pyinstaller    # only to build Rouge.exe with Rebuild.bat
+certifi; sys_platform != "win32"
+pyobjc-framework-Cocoa; sys_platform == "darwin"    # the icon in the menu bar
+dbus-fast; sys_platform == "linux"                  # the icon in the panel
+pyinstaller    # only to build Rouge: Rebuild.bat, packaging/mac.sh, packaging/linux.sh

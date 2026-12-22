@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rouge
+Comment=Your own search and picture viewer
+Exec=AppRun
+Icon=rouge
+Categories=Graphics;Viewer;
+Terminal=false

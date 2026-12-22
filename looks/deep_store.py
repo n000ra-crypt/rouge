@@ -9,11 +9,12 @@ import json
 import os
 import socket
 import sqlite3
+import sys
 import threading
 import time
 import urllib.request
-from ctypes import wintypes
 
+WINDOWS = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEEP_DB = os.environ.get("ROUGE_DEEP_DB") or os.path.join(HERE, "deep.db")
 RETRY_AFTER = 6 * 3600          # a set that wouldn't load is tried again after this long
@@ -25,17 +26,38 @@ _comfy_gone = 0.0               # when ComfyUI was last found closed
 
 def close_with_parent(note):
     """Quit, after note(), when the program that started this one is gone."""
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    parent = k32.OpenProcess(0x00100000, False, os.getppid())      # may only wait for it, nothing else
+    first = os.getppid()
+    if WINDOWS:
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        parent = k32.OpenProcess(0x00100000, False, first)         # may only wait for it, nothing else
 
     def watch():
-        if parent:
+        if not WINDOWS:                                            # there another program takes over its children
+            while os.getppid() == first:
+                time.sleep(1)
+        elif parent:
             k32.WaitForSingleObject(parent, 0xFFFFFFFF)
         note()
         os._exit(0)
     threading.Thread(target=watch, daemon=True).start()
+
+
+def lock(f):
+    """Lock this open file for as long as this program runs. False: another one has it."""
+    try:
+        if WINDOWS:
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
 
 
 def comfy_busy():

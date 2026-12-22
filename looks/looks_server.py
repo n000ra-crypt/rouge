@@ -360,7 +360,7 @@ def start_reader():
         _reader_proc = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "model_reader.py")],
                                         cwd=HERE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL,
-                                        creationflags=0x08000000 | 0x00004000)   # no window, below-normal priority
+                                        creationflags=0x08000000 | 0x00004000 if D.WINDOWS else 0)   # no window, below-normal priority
 
 
 def reading(key):

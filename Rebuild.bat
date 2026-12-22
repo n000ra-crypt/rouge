@@ -4,7 +4,7 @@ rem ui.html edits need no rebuild: just refresh the page. Icons: run "python mak
 cd /d "%~dp0"
 
 echo Checking the code before touching anything...
-python -m py_compile viper_app.py tray.py search_setup.py || goto broken
+python -m py_compile viper_app.py tray.py tray_state.py search_setup.py || goto broken
 
 echo Building...
 python -m PyInstaller --noconfirm Rouge.spec || goto failed

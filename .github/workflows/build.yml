@@ -1,0 +1,96 @@
+# Builds Rouge for Windows, Mac and Linux, and starts each build once to see that it works (packaging/check_build.py).
+# It publishes nothing: the files of a good run are at the bottom of its page, to put in a release by hand.
+name: Build
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore: ["**.md", "screenshots/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUNBUFFERED: "1"
+  ROUGE_UPDATES: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/packaging/newer.json
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: python -m pip install --quiet -r requirements.txt
+      - run: python -m PyInstaller --noconfirm --log-level WARN Rouge.spec
+      - run: python packaging/check_build.py dist/Rouge.exe
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: sh packaging/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac, path: dist/Rouge.dmg, if-no-files-found: error}
+
+  mac-check:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: mac}
+      - run: python -m pip install --quiet Pillow
+      - name: Install it as people do
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/rouge-disk Rouge.dmg
+          ls -la /tmp/rouge-disk
+          cp -R /tmp/rouge-disk/Rouge.app /Applications/
+          hdiutil detach /tmp/rouge-disk
+          codesign --verify --deep --strict /Applications/Rouge.app
+      - run: python packaging/check_build.py /Applications/Rouge.app/Contents/MacOS/Rouge screen
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: "screen-${{ matrix.os }}", path: screen, if-no-files-found: ignore}
+
+  linux:
+    runs-on: ubuntu-22.04        # the oldest one: what is built here runs on newer ones, not the other way round
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: sh packaging/linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: linux, path: dist/Rouge.AppImage, if-no-files-found: error}
+
+  linux-check:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: linux}
+      - run: |
+          command -v fusermount3 || { sudo apt-get update -q; sudo apt-get install -yq fuse3; }     # every desktop has it
+          python -m pip install --quiet Pillow dbus-fast
+          chmod +x Rouge.AppImage
+      - run: dbus-run-session -- python packaging/check_build.py Rouge.AppImage
