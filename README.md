@@ -12,8 +12,9 @@ screenshots belong to their owners and are only there to show the app.
 
 Get one of these from the [latest release](https://github.com/n000ra-crypt/rouge/releases/latest):
 
-- **`Rouge-Deluxe.exe`**: Rouge with picture search, as an installer. You choose the folder, and it also sets up picture search, which needs an NVIDIA graphics
-  card, about 14 GB of space and 7.5 GB of downloads (Python, PyTorch and the models, each from its own makers).
+- **`Rouge-Deluxe.exe`**: Rouge with picture search, as an installer. Picture search runs entirely on your own PC, so Setup fetches
+  its models once, a download about the size of a PC game (7.5 GB; have 14 GB free, library included). You can finish that part
+  later. It needs an NVIDIA graphics card.
 - **`Rouge.exe`**: just the program, without picture search. Put it in a folder of its own and double-click it.
 
 The page opens in your browser and Rouge's icon appears by the clock: click it to open the page again or to close Rouge. The

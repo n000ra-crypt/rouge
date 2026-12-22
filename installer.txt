@@ -1,18 +1,18 @@
 Rouge is a private search and picture viewer that runs on this PC and opens in your browser. Adults only.
 
-After copying its files, Setup also downloads what picture search needs (searching by what is in a picture, like "red dress"). You can stop that and finish it later from the Start menu.
+You can also search by what is in a picture, like "red dress". That runs entirely on your own PC: what you type there isn't sent anywhere. To make it possible, Setup fetches the picture models once, a download about the size of a PC game (7.5 GB). You can keep using your PC meanwhile, or stop and finish it later from the Start menu.
 
 What you need
 - An NVIDIA graphics card with a recent driver
-- About 14 GB of free space
-- An internet connection: about 7.5 GB is downloaded
+- An internet connection for the setup
+- A disk with 14 GB free, which includes room for your library to grow
 
-What is downloaded, and from where
+Where it comes from
 - Python 3.13: python.org
-- PyTorch and other libraries (2.6 GB): pytorch.org and pypi.org
-- SigLIP 2, by Google (3.6 GB, Apache 2.0 licence): huggingface.co
-- WD EVA02 tagger, by SmilingWolf (1.3 GB, Apache 2.0 licence): huggingface.co
-- Face finder and face readers (72 MB; ADetailer, Google MediaPipe, HSEmotion): huggingface.co, storage.googleapis.com and github.com
+- PyTorch and other libraries: pytorch.org and pypi.org
+- SigLIP 2, by Google (Apache 2.0 licence): huggingface.co
+- WD EVA02 tagger, by SmilingWolf (Apache 2.0 licence): huggingface.co
+- Face finder and face readers (ADetailer, Google MediaPipe, HSEmotion): huggingface.co, storage.googleapis.com and github.com
 
 All of it stays in the folder you choose.
 
