@@ -1,21 +1,22 @@
 # Picture search (optional)
 
 Lets Rouge search by look ("red dress") and by face expression ("smiling"). Rouge works without it.
-It is for Windows, and needs an NVIDIA graphics card, about 5 GB of memory while it runs, and Python 3.13 (what it is made and tested with).
+It is for Windows and Linux, and needs an NVIDIA graphics card, about 5 GB of memory while it runs, and Python 3.13 (what it is made and tested with).
 
 ## Set up
 
-The installer does all of this. By hand: `Rouge.exe --get-picture-search` (or `python viper_app.py --get-picture-search`). It gets,
-about 7.5 GB in all:
+On Linux, Rouge's home page does all of this ("Search by look", at the bottom), and reads new pictures too. On Windows the installer
+does. By hand there: `Rouge.exe --get-picture-search` (or `python viper_app.py --get-picture-search`). It gets,
+about 7.5 GB in all (8 GB on Linux):
 
 - its own copy of Python 3.13, PyTorch with CUDA and the libraries in `requirements.txt`, into `looks/python/`
 - the models, into `looks/model/` (`search_setup.py` lists every address). They aren't part of this repository and have their own
   licences: `google/siglip2-large-patch16-384`, `SmilingWolf/wd-eva02-large-tagger-v3`, `face_yolov8m.pt` (ADetailer),
   `face_landmarker.task` (MediaPipe) and `enet_b0_8_va_mtl.onnx` (HSEmotion)
 
-To use another Python, write the full path of its `pythonw.exe` in `looks/python.txt`.
+To use another Python, write the full path of its `pythonw.exe` (Linux: `python3`) in `looks/python.txt`.
 
-Once Rouge has collected some sets, choose "Read new pictures" in the Start menu
+Once Rouge has collected some sets, choose "Read new pictures" in the Start menu, or on Linux on the home page
 (`Rouge.exe --read-new-pictures`). It reads the small preview pictures and the faces in them, keeps
 only numbers about them, and can be stopped and started again at any time. Run it now and then for new sets.
 

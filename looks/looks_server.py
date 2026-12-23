@@ -669,7 +669,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     class Server(ThreadingHTTPServer):
-        allow_reuse_address = False      # on Windows "reuse" lets a 2nd copy share the port: refuse
+        allow_reuse_address = not D.WINDOWS      # on Windows "reuse" lets a 2nd copy share the port; elsewhere a restart needs it
         daemon_threads = True
     try:
         srv = Server(("127.0.0.1", PORT), Handler)   # claim the port first: a 2nd copy quits at once

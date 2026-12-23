@@ -76,7 +76,8 @@ def borrow_rouge_code():
     eng = os.path.join(HERE, "reader_engine")
     os.makedirs(eng, exist_ok=True)
     for f in ("viper_app.py", "name_finder.py", "search_words.py", "real_words.txt.gz"):   # viper_app needs the other three
-        shutil.copy2(os.path.join(ROUGE, f), os.path.join(eng, f))
+        if os.path.exists(os.path.join(ROUGE, f)):         # the Linux app puts them into reader_engine itself
+            shutil.copy2(os.path.join(ROUGE, f), os.path.join(eng, f))
     sys.path.insert(0, eng)
     saved, sys.argv = sys.argv, ["viper_app.py", "8698", "--background"]
     import viper_app as V

@@ -32,7 +32,10 @@ Rouge is one program: `Rouge.exe`, `Rouge.app` (Mac) and `Rouge.AppImage` (Linux
 
 ## Windows, Mac and Linux (2026-12-22)
 - `WINDOWS` / `MAC` in `viper_app.py` say where it runs. What differs: `own_folder()` (where the library lives), the icon (`tray.py`,
-  `tray_mac.py`, `tray_linux.py`; menu and state are shared in `tray_state.py`), picture search (Windows only: `search_setup.py`).
+  `tray_mac.py`, `tray_linux.py`; menu and state are shared in `tray_state.py`), picture search (`search_setup.py`; none on a Mac yet).
+- Picture search on Linux: the AppImage carries the programs in `looks/` and the engine files they borrow as plain files (`Rouge.spec`), and
+  copies them to the library folder, where they run with a Python of their own. The home page has the button and the bar
+  (`/api/picture_search/get|read|stop`, only from the PC itself), shown only when the NVIDIA driver is there. `looks/python.txt` = it is complete.
 - Opening the Mac app a second time starts nothing: the Mac tells the running one (`applicationShouldHandleReopen`), which opens the page.
 - Some Linux desktops show no icons. Then `/api/status` says `no_icon` and the home page offers "Close Rouge" (`/api/quit`).
 - `packaging/check_build.py` must pass on all three before a release (`.github/workflows/build.yml` runs it). It sets `ROUGE_NO_FEED`,
