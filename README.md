@@ -14,10 +14,10 @@ Click the file for your computer to download it:
 
 | Your computer | Download | How to install it |
 | --- | --- | --- |
-| Windows, with picture search | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
-| Windows, just the program | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
-| Mac, with picture search on Apple's own chips | [**Rouge-Deluxe.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg) | [Mac steps](#mac) |
-| Linux, with picture search on NVIDIA cards | [**Rouge-Deluxe.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.AppImage) | [Linux steps](#linux) |
+| Windows with an NVIDIA graphics card (picture search included) | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
+| Windows without an NVIDIA card, or if you don't want picture search | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
+| Any Mac (picture search needs Apple's own chip) | [**Rouge-Deluxe.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg) | [Mac steps](#mac) |
+| Linux, any graphics card (picture search needs NVIDIA) | [**Rouge-Deluxe.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.AppImage) | [Linux steps](#linux) |
 
 These links always give you the [newest version](https://github.com/n000ra-crypt/rouge/releases/latest). Once Rouge runs, its page
 opens in your browser. The library starts empty and fills up by itself, newest sets first.
