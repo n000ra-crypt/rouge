@@ -15,9 +15,5 @@ python -m pip install --quiet --force-reinstall --no-deps build/pillow/both/*.wh
 
 python -m PyInstaller --noconfirm --log-level WARN Rouge.spec
 codesign --verify --deep --strict dist/Rouge.app
-lipo dist/Rouge.app/Contents/MacOS/Rouge -verify_arch arm64 x86_64
-# nothing in it may be for one kind only
-find dist/Rouge.app -type f \( -name '*.so' -o -name '*.dylib' -o -name Python \) | while read -r f; do
-    lipo "$f" -verify_arch arm64 x86_64 || { echo "only for one kind of Mac: $f"; exit 1; }
-done
+python packaging/both_macs.py dist/Rouge.app
 dmgbuild -s packaging/dmg.py Rouge dist/Rouge.dmg
