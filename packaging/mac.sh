@@ -2,7 +2,7 @@
 # Rouge.app and Rouge.dmg for both kinds of Mac.   Run on a Mac with the Python from python.org:  sh packaging/mac.sh
 set -eu
 cd "$(dirname "$0")/.."
-python -m pip install --quiet -r requirements.txt delocate dmgbuild
+python -m pip install --quiet -r requirements.txt 'delocate==0.12.*' dmgbuild     # 0.13 can't join wheels with Xcode 27 (delocate issue 279)
 
 # Pillow comes in two halves, one per kind of Mac: join them, so that one app runs on both
 rm -rf build/pillow dist && mkdir -p build/pillow
