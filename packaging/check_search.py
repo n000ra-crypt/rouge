@@ -117,7 +117,8 @@ def three_sets(rouge):
     sys.argv = here
     db = V.DbIndex(os.path.join(rouge.library, "index.db"))
     for tid, (_, file) in SETS.items():
-        FILES[file] = urllib.request.urlopen(FROM + file, timeout=60).read()
+        # with curl: the Python from python.org doesn't know which sites to trust, and telling it would hide it if Rouge didn't either
+        FILES[file] = subprocess.run(["curl", "-fsSL", "--retry", "3", FROM + file], check=True, capture_output=True).stdout
         made_up = dict(dict.fromkeys(V.FIELDS, ""), tid=tid, title=f"Test Studio - Set {tid % 10}", studio="Test Studio", kind="photo",
                        forum_id=V.SCOPE[0], date=V.day(1), previews=[f"http://127.0.0.1:{C.PICTURES}/{file}"], views=10, replies=0)
         db.add_entries([{k: made_up[k] for k in V.FIELDS}])
