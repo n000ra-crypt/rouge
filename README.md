@@ -95,6 +95,8 @@ Rouge speaks plain http, so keep it on your own network and don't open its port 
 
 ![Most wanted, the names seen most in the last 7 days](screenshots/most-wanted.jpg)
 
+![Trending now: the sets opened most this week, this month or ever](screenshots/trending.jpg)
+
 ![The newest sets of each studio](screenshots/studios.jpg)
 
 ## How the search works
