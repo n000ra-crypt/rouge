@@ -16,7 +16,7 @@ Click the file for your computer to download it:
 | --- | --- | --- |
 | Windows, with picture search | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
 | Windows, just the program | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
-| Mac | [**Rouge.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.dmg) | [Mac steps](#mac) |
+| Mac, with picture search on Apple's own chips | [**Rouge-Deluxe.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg) | [Mac steps](#mac) |
 | Linux | [**Rouge.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.AppImage) | [Linux steps](#linux) |
 
 These links always give you the [newest version](https://github.com/n000ra-crypt/rouge/releases/latest). Once Rouge runs, its page
@@ -35,7 +35,7 @@ Neither file is signed, so Windows may warn about them.
 
 ### Mac
 
-**[Rouge.dmg](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.dmg)**, for every Mac with macOS 11 or newer, Apple and Intel
+**[Rouge-Deluxe.dmg](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg)**, for every Mac with macOS 11 or newer, Apple and Intel
 ([which macOS do I have?](https://support.apple.com/en-us/109033)). Open it, drag Rouge onto Applications and open it there.
 
 Rouge isn't registered with Apple, so the first time your Mac says it can't be opened. Close that message, open System Settings,

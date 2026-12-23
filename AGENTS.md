@@ -5,7 +5,7 @@ Rouge is one program: `Rouge.exe`, `Rouge.app` (Mac) and `Rouge.AppImage` (Linux
 - Double-click starts everything and opens the page; a second double-click only opens the page. "Close Rouge" in the tray
   menu ends everything, the picture-search helper included. Rouge doesn't start at Windows sign-in (the user's choice).
 - New version: change `VERSION` in `viper_app.py`, build, then publish a GitHub release tagged `v<VERSION>` with `Rouge.exe`,
-  `Rouge-Deluxe.exe`, `Rouge.dmg` and `Rouge.AppImage` (the last two from the "Build" run on GitHub of that same commit). Every Rouge looks at that tag once a day (`look_for_update`), so a tag must never be ahead of its files.
+  `Rouge-Deluxe.exe`, `Rouge-Deluxe.dmg` (the built `Rouge.dmg`, renamed for the release) and `Rouge.AppImage` (the last two from the "Build" run on GitHub of that same commit). Every Rouge looks at that tag once a day (`look_for_update`), so a tag must never be ahead of its files.
 - Rouge is for ordinary people: no command window may ever show. Programs it starts get no window (`0x08000000`), and long jobs
   show a progress bar (`search_setup.py`; `Rouge.iss` shows the same one inside the installer).
 - Keep the `--background` flag in `viper_app.py`: with it, the app must never
