@@ -1,7 +1,7 @@
 # Rouge
 
 A personal, local web app: a fast search and a good-looking picture viewer on top of a forum's public thread feed.
-It runs on your own Windows PC and opens in the browser. Adults only.
+It runs on your own computer (Windows, Mac or Linux) and opens in the browser. Adults only.
 
 ![The home page](screenshots/home.jpg)
 
@@ -10,41 +10,67 @@ screenshots belong to their owners and are only there to show the app.
 
 ## Install
 
-Get one of these from the [latest release](https://github.com/n000ra-crypt/rouge/releases/latest):
+Get the file for your system from the [latest release](https://github.com/n000ra-crypt/rouge/releases/latest). Rouge's page opens in
+your browser. The library starts empty and fills up by itself, newest sets first.
+
+### Windows
 
 - **`Rouge-Deluxe.exe`**: Rouge with picture search, as an installer. Picture search runs entirely on your own PC, so Setup fetches
   its models once, a download about the size of a PC game (7.5 GB; have 14 GB free, library included). You can finish that part
   later. It needs an NVIDIA graphics card.
 - **`Rouge.exe`**: just the program, without picture search. Put it in a folder of its own and double-click it.
 
-The page opens in your browser and Rouge's icon appears by the clock: click it to open the page again or to close Rouge. The
-library starts empty, fills up by itself, newest sets first, and is kept in Rouge's folder. For picture search, choose
-"Read new pictures" in the Start menu once Rouge has found some sets, and again now and then.
+Rouge's icon appears by the clock: click it to open the page again or to close Rouge. The library is kept in Rouge's folder. For
+picture search, choose "Read new pictures" in the Start menu once Rouge has found some sets, and again now and then.
+Neither file is signed, so Windows may warn about them.
 
-Once a day Rouge asks GitHub for the number of the newest version. When there is a newer one, the page and the menu by the clock
-say so, with a link; nothing is installed by itself. To update, run the new installer over the old one, or replace `Rouge.exe`:
-the library stays.
+### Mac
 
-Neither file is signed, so Windows may warn about them. You can run the code instead, with Python 3.14:
+**`Rouge.dmg`**, for every Mac with macOS 11 or newer, Apple and Intel. Open it, drag Rouge onto Applications and open it there.
+
+Rouge isn't registered with Apple, so the first time your Mac says it can't be opened. Close that message, open System Settings,
+choose Privacy & Security, scroll down to the line about Rouge and click "Open Anyway". Each new version needs this once.
+
+Rouge's icon appears in the menu bar at the top and in the Dock. Click the one in the menu bar to open the page again or to close
+Rouge. The library is kept in `Library/Application Support/Rouge` in your home folder. The Mac version has no picture search yet.
+
+### Linux
+
+**`Rouge.AppImage`**, for 64-bit Intel and AMD PCs with Ubuntu 22.04, Debian 12 or anything newer. Right-click it, open Properties,
+allow it to run as a program, then double-click it.
+
+Rouge's icon appears in the panel. On desktops without a place for such icons, "Close Rouge" is at the bottom of the home page
+instead. The library is kept in `.local/share/Rouge` in your home folder. The Linux version has no picture search yet.
+
+### New versions
+
+Once a day Rouge asks GitHub for the number of the newest version. When there is a newer one, the page and the icon's menu say so,
+with a link; nothing is installed by itself. To update, close Rouge, then run the new installer over the old one, or replace
+`Rouge.exe`, the app or the AppImage: the library stays.
+
+### From the code
+
+With Python 3.14, on any of the three:
 
     pip install -r requirements.txt
     python viper_app.py
 
-`Rebuild.bat` makes `Rouge.exe` from the code, and `Rouge.iss` makes the installer ([Inno Setup](https://jrsoftware.org/isinfo.php) 6).
-`Rouge.exe --background` starts Rouge without opening the page.
+`Rebuild.bat` makes `Rouge.exe`, and `Rouge.iss` makes the installer ([Inno Setup](https://jrsoftware.org/isinfo.php) 6).
+`packaging/mac.sh` and `packaging/linux.sh` make the other two; GitHub runs them, and `packaging/check_build.py` starts every
+build once to see that it works. `--background` starts Rouge without opening the page.
 
 ### On a phone
 
-The PC Rouge runs on opens it straight away. Other devices on the same network need a password: click the tray icon, choose
-"Password for other devices" (or open <http://localhost:8642/password> on the PC), then open `http://<the PC's address>:8642`
-on the phone. Until a password is chosen, only the PC gets in. Forgotten it? Just choose a new one.
+The computer Rouge runs on opens it straight away. Other devices on the same network need a password: click Rouge's icon, choose
+"Password for other devices" (or open <http://localhost:8642/password> on that computer), then open
+`http://<the computer's address>:8642` on the phone. Until a password is chosen, only that computer gets in. Forgotten it? Just choose a new one.
 
 Rouge speaks plain http, so keep it on your own network and don't open its port to the internet.
 
 ## What it does
 
 - Search by name, studio or title, with typing mistakes put right and "without ..." understood.
-- Search by look ("red dress") and by face expression, when the optional picture search is set up (see [looks](looks/README.md)).
+- Search by look ("red dress") and by face expression, when the optional picture search is set up (Windows only so far, see [looks](looks/README.md)).
 - Home page with trending sets, the week's most wanted, newest sets, studios and names.
 - Full-size viewer, history, favourite sets and favourite pictures (with a weekly saved copy).
 - Works on a phone.
@@ -55,7 +81,7 @@ Rouge speaks plain http, so keep it on your own network and don't open its port 
 
 ## How the search works
 
-One box takes everything: a name, a studio, a title, or what you want to see. It all runs on your own PC; what you type is
+One box takes everything: a name, a studio, a title, or what you want to see. It all runs on your own computer; what you type is
 never sent anywhere.
 
 ![Searching for "red dress"](screenshots/search-red-dress.jpg)
@@ -111,7 +137,8 @@ kept in `cache/`.
 | `name_finder.py` | Works out who a set shows when its title is unclear |
 | `real_words.txt.gz` | Everyday words, so a correct word is never "corrected" |
 | `ui.html`, `password.html` | The whole page, and the one that asks other devices for the password |
-| `tray.py` | The icon by the clock |
+| `tray.py`, `tray_mac.py`, `tray_linux.py` | The icon by the clock on each system; `tray_state.py` is what they share |
+| `packaging/` | Makes and checks the Mac and Linux files |
 | `search_setup.py` | Sets up picture search and reads new pictures, with a progress bar |
 | `make_icons.py`, `icons/` | The icons, and what draws them |
 | `looks/` | The optional picture search |

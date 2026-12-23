@@ -1,6 +1,7 @@
 r"""Draws Rouge's icons into icons\ (run again after changing a colour or the font).
 
-    python make_icons.py            -> icons\rouge.ico (+ tray state icons), rouge_512.png and the installer's two pictures
+    python make_icons.py            -> icons\rouge.ico (+ tray state icons), rouge_512.png, the installer's two pictures,
+                                       and the Mac's icon and disk window
 
 The mark: a bone "R" in Clash Display Semibold with the lipstick-red dot from the
 wordmark, on the warm black of the After Dark pages. The tray versions only change
@@ -77,8 +78,31 @@ def wordmark(size):
     return im
 
 
+def for_mac():
+    """The app's icon, with the empty edge every Mac icon has, and the window the .dmg opens (packaging/dmg.py places the icons)."""
+    icon = Image.new("RGBA", (M, M), (0, 0, 0, 0))
+    icon.alpha_composite(master(BONE, RED, False).resize((824, 824), Image.LANCZOS), (100, 100))
+    icon.save(os.path.join(OUT, "rouge_mac.png"))
+    for scale, name in ((2, "dmg@2x.png"), (1, "dmg.png")):
+        im = Image.new("RGB", (660 * scale, 440 * scale), BLACK)
+        d = ImageDraw.Draw(im)
+
+        def text(x, y, words, size, colour, anchor="lm"):
+            d.text((x * scale, y * scale), words, font=ImageFont.truetype(font_path(), size * scale), fill=colour, anchor=anchor)
+        word = wordmark(44 * scale)
+        im.paste(word, (40 * scale, 34 * scale), word)
+        d.rectangle((0, 110 * scale, 660 * scale, 290 * scale), fill=RED)      # the names under the icons: readable on it in black and in white
+        d.line([(300 * scale, 190 * scale), (360 * scale, 190 * scale)], fill=BONE, width=3 * scale)
+        d.line([(346 * scale, 176 * scale), (360 * scale, 190 * scale), (346 * scale, 204 * scale)], fill=BONE, width=3 * scale, joint="curve")
+        text(40, 326, "Drag Rouge onto Applications, then open it there.", 17, BONE)
+        text(40, 362, "The first time, your Mac blocks it: Rouge isn't registered with Apple. To allow it, open", 13, (179, 165, 153))
+        text(40, 384, "System Settings, choose Privacy & Security, scroll down and click Open Anyway.", 13, (179, 165, 153))
+        im.save(os.path.join(OUT, name))
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
+    for_mac()
     for name, (lc, dc) in VARIANTS.items():
         big, small = master(lc, dc, False), master(lc, dc, True)
         frames = [(small if s <= 24 else big).resize((s, s), Image.LANCZOS) for s in SIZES]

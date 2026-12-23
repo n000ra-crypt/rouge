@@ -12,6 +12,12 @@
 !/ui.html
 !/password.html
 !/tray.py
+!/tray_state.py
+!/tray_mac.py
+!/tray_linux.py
+!/packaging/
+!/.github/
+!/codemagic.yaml
 !/search_setup.py
 !/make_icons.py
 !/icons/

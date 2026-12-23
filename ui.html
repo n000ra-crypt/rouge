@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico?v=rouge" />
 <style>
   /* After Dark: a late-night fashion magazine. The photos lead.
-     One type family, Clash Display (installed on this PC; other PCs fall back to Segoe UI).
+     One type family, Clash Display (installed on this PC; others fall back to the system's own).
      Warm black, bone white, one lipstick red. */
 
   @font-face { font-family: "VC"; font-weight: 200; src: local("Clash Display Extralight"), local("ClashDisplay-Extralight"); }
@@ -23,7 +23,7 @@
     --text: #f2e9df; --dim: #b3a599; --faint: #76695f;
     --red: #b8132f; --red-hi: #e0213f;
     --wrap: 1440px; --gut: 48px;
-    --f: "VC", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --f: "VC", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
     --ease: cubic-bezier(.2,.7,.2,1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -83,6 +83,7 @@
   #update .btn { height: 46px; padding: 0 22px; margin-right: 18px; text-decoration: none; }
   #update .txt { cursor: pointer; color: var(--dim); }
   #update .txt:hover { color: var(--text); }
+  .no-icon:not([hidden]) { display: flex; gap: 40px; }
   .btn.line:hover { border-color: var(--text); }
   .btn.line.on { background: var(--red); border-color: var(--red); color: #fff; }
   #ask { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100vw - 36px)); height: fit-content; background: var(--panel); color: var(--text); border: 1px solid var(--line2); padding: 38px 40px 36px; }
@@ -613,6 +614,8 @@
         <div class="words" id="kw-wall"></div>
         <div class="asked" id="kw-searches" hidden></div>
       </div>
+
+      <div class="sec no-icon" id="no-icon" hidden><a class="txt" href="/password">Password for other devices</a><button class="txt" onclick="closeRouge()">Close Rouge</button></div>
     </div>
   </section>
 
@@ -1188,12 +1191,20 @@ function showUpdate(s) {
   $("update").hidden = false;
 }
 function hideUpdate() { kept.set("update-seen", $("update").dataset.no); $("update").hidden = true; }
+// Some Linux desktops have no place for Rouge's icon: then the page offers what its menu does.
+function showClose(s) { $("no-icon").hidden = !s.no_icon || !["localhost", "127.0.0.1"].includes(location.hostname); }
+async function closeRouge() {
+  const d = await quiet("/api/quit");
+  if (d && d.ok) document.body.innerHTML = `<main class="wrap page"><div class="list-head"><h1>Rouge is <b>closed</b></h1></div><p>You can close this tab. Open Rouge again to come back.</p></main>`;
+  else ask("Rouge is still open", "It couldn't be closed. Refresh the page and try again.", "OK", false);
+}
 for (const wait of [20e3, 6 * 3600e3]) setTimeout(async () => showUpdate(await quiet("/api/status") || {}), wait);
 async function loadStats() {
   const ids = async (url, k) => new Set((await quiet(url, [])).map(x => x[k]));
   [favIds, imgFavKeys] = await Promise.all([ids("/api/favs", "tid"), ids("/api/img_favs", "k")]);
   const s = await quiet("/api/status");
-  if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); }
+  if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); showClose(s); }
+  if (s && s.restore === false) copyNote = "Rouge saves a copy of the list first, in “Favourites backup” in its library folder.";
   setStat("st-favs", favIds.size);
   setStat("st-pics", imgFavKeys.size);
 }
@@ -1701,12 +1712,12 @@ $("ask").addEventListener("click", e => {
   const r = $("ask").getBoundingClientRect();
   if (e.target === $("ask") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("ask").close("");
 });
-const COPY = "Rouge saves a copy of the list first. To bring it back later, open “Restore favourites” in the Rouge folder on the PC.";
+let copyNote = "Rouge saves a copy of the list first. To bring it back later, open “Restore favourites” in the Rouge folder on the PC.";
 const allOf = (n, what) => `Remove ${n === 1 ? `your ${what}` : `all ${n} ${what}s`}?`;
 const LISTS = {                                   // list -> how many, its name, the question, the yes button, and what to redraw
   history: () => [all("#history-cards .cover").length, "history", "Clear your history?", "Rouge will forget every set you've opened. There's no copy of your history, so this can't be undone.", "Clear history", showHistory],
-  favs: () => [favIds.size, "favourite sets", allOf(favIds.size, "favourite set"), COPY, "Remove", () => { favIds.clear(); showFavs(); }],
-  img_favs: () => [imgFavKeys.size, "favourite pictures", allOf(imgFavKeys.size, "favourite picture"), COPY, "Remove", () => { imgFavKeys.clear(); renderImgFavs(); syncGridStars(); }],
+  favs: () => [favIds.size, "favourite sets", allOf(favIds.size, "favourite set"), copyNote, "Remove", () => { favIds.clear(); showFavs(); }],
+  img_favs: () => [imgFavKeys.size, "favourite pictures", allOf(imgFavKeys.size, "favourite picture"), copyNote, "Remove", () => { imgFavKeys.clear(); renderImgFavs(); syncGridStars(); }],
 };
 async function clearList(list) {
   const [n, what, title, text, yes, redraw] = LISTS[list]();

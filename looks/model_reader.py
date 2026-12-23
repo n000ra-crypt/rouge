@@ -47,12 +47,8 @@ def log(*a):
 
 
 def take_lock():
-    import msvcrt
     f = open(D.DEEP_DB + ".lock", "a+")
-    try:
-        f.seek(0)
-        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-    except OSError:
+    if not D.lock(f):
         sys.exit(0)                       # one is already at work
     return f
 

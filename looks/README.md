@@ -1,7 +1,7 @@
 # Picture search (optional)
 
 Lets Rouge search by look ("red dress") and by face expression ("smiling"). Rouge works without it.
-It needs an NVIDIA graphics card, about 5 GB of memory while it runs, and Python 3.13 (what it is made and tested with).
+It is for Windows, and needs an NVIDIA graphics card, about 5 GB of memory while it runs, and Python 3.13 (what it is made and tested with).
 
 ## Set up
 

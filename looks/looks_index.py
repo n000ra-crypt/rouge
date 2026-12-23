@@ -30,6 +30,7 @@ from PIL import Image
 from transformers import AutoModel, AutoProcessor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I leaves this folder out
+import deep_store as D  # noqa: E402
 import faces as F  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -68,11 +69,8 @@ def print(*a, **k):                 # noqa: A001 - every progress line also goes
 
 def take_lock():
     """Only one copy at a time (the sign-in one and a double-clicked one would do the same sets twice)."""
-    import msvcrt
     f = open(LOCK_FILE, "a+")
-    try:
-        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-    except OSError:
+    if not D.lock(f):
         print("Already running in another window - nothing to do here.", flush=True)
         sys.exit(3)
     return f          # keep it open: the lock lasts until this Python exits

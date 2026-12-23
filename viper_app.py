@@ -20,6 +20,7 @@ import queue
 import random
 import re
 import secrets
+import signal
 import socket
 import sqlite3
 import ssl
@@ -34,6 +35,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse, urlsplit
 
 from PIL import Image, ImageOps
@@ -41,15 +43,36 @@ from PIL import Image, ImageOps
 import name_finder
 import search_words
 
-VERSION = "1.1.0"                   # the exe and the installer take theirs from here
+VERSION = "1.2.0"                   # the exe, the installer and the Mac app take theirs from here
 RELEASES = "https://github.com/n000ra-crypt/rouge/releases/latest"
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
 BACKGROUND = "--background" in sys.argv[1:]     # start without opening the page
 PORT = int(next((a for a in sys.argv[1:] if a.isdigit()), 8642))
 RUN_ID = str(int(time.time())).encode()         # which start of Rouge this is: ui.html plays the intro once per start
-# in the exe: the library and the cache sit next to it, not in the temporary unpack folder
-HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+WINDOWS, MAC, BUILT = sys.platform == "win32", sys.platform == "darwin", getattr(sys, "frozen", False)     # BUILT: the exe or the app
+NO_FEED = bool(os.environ.get("ROUGE_NO_FEED"))         # check_build.py: no crawling, and no way out to the forum or the picture sites
+if NO_FEED:
+    def _stay_here(address, *args, _connect=socket.create_connection, **kw):
+        """In the place of socket.create_connection, which every request goes through."""
+        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname):
+            raise OSError(f"ROUGE_NO_FEED: {address[0]} is not asked")
+        return _connect(address, *args, **kw)
+    socket.create_connection = _stay_here
+
+
+def own_folder():
+    """Where the library, the cache and the password live: next to Rouge.exe (not in its temporary unpack folder), or next to
+    this file. The Mac and Linux apps can't be written into, so there it is the folder the system has for this."""
+    if WINDOWS or not BUILT:
+        return os.path.dirname(os.path.abspath(sys.executable if BUILT else __file__))
+    folder = os.path.join(os.path.expanduser("~/Library/Application Support" if MAC else os.environ.get("XDG_DATA_HOME") or "~/.local/share"),
+                          "Rouge")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+HERE = own_folder()
 FOLDERS = [f for f in (HERE, getattr(sys, "_MEIPASS", None)) if f]     # files next to the exe win over the bundled ones
 CACHE_DIR = os.path.join(HERE, "cache", "img")
 LOG_FILE = os.path.join(HERE, "throttle.log")
@@ -66,6 +89,11 @@ THREAD_TTL = RETRY_LATER = 30 * 60  # a gallery is kept this long / a picture th
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 DB = WORDS = None                   # opened by main()
+
+
+if BUILT and not WINDOWS:           # these apps carry the list of trusted sites with them: every system keeps its own elsewhere
+    import certifi
+    ssl._create_default_https_context = lambda: ssl.create_default_context(cafile=certifi.where())
 
 
 def attempt(fn, *args, default=None):
@@ -167,7 +195,7 @@ def _try_fetch(url, **kw):
 
 # Pictures: connections are kept open and reused (0.1 s instead of 0.6 s each), a site that doesn't answer is left
 # alone for a while, and a picture that is gone isn't asked for again and again.
-_pic_lock, _ssl_ctx = threading.Lock(), ssl.create_default_context()
+_pic_lock, _ssl_ctx = threading.Lock(), ssl._create_default_https_context()
 _pic_idle = {}                      # (scheme, host) -> [(connection, last used), ...]
 _pic_sems = {}                      # site -> 8 downloads at once, so one slow site can't take every slot
 _site_bad = {}                      # site -> (failures in a row, left alone until)
@@ -2052,7 +2080,7 @@ def match_pictures(q, leave, strict):
         return "name", None, None, None                     # just a name: pictures would be noise
     found = looks_search(EVERYONE if named or not q else q, strict)     # only "without glasses": everyone, minus those
     if found is None:
-        return "helper off", None, None, None
+        return "helper off" if WINDOWS or Helper.here() else "", None, None, None      # not a word about it where it can't be had
     person = says = None
     # "<name> smiling": that person's smiling pictures first, then everyone else's
     who = (q.lower(), EVERYONE) if named else DB.person_in(q, (found.get("tag_words") or []) + (found.get("face_words") or []))
@@ -2182,16 +2210,33 @@ def look_for_update():
     ask = urllib.request.Request(os.environ.get("ROUGE_UPDATES") or "https://api.github.com/repos/n000ra-crypt/rouge/releases/latest",
                                  headers={"User-Agent": "Rouge", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(ask, timeout=20) as r:
-        newest = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", json.load(r)["tag_name"])[1]
+        release = json.load(r)
+    newest = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", release["tag_name"])[1]
+    ours = "" if WINDOWS else ".dmg" if MAC else ".AppImage"      # a version without a file for this system is no news here
+    if ours and not any(f["name"].endswith(ours) for f in release.get("assets", [])):
+        newest = VERSION
 
     def parts(v):
         return ([int(n) for n in v.split(".")] + [0, 0])[:4 if v.count(".") == 3 else 3]
     UPDATE = newest if parts(newest) > parts(VERSION) else ""
 
 
+ICON = None                         # tray.py, tray_mac.py or tray_linux.py, once Rouge runs
+
+
+def api_quit(_arg, _rest):
+    """"Close Rouge" on the page, for desktops that have no place for the icon."""
+    if ICON.visible():
+        raise ValueError("close Rouge with its icon")
+    threading.Timer(.5, os.kill, (os.getpid(), signal.SIGTERM)).start()       # after this answer; tray_linux.py closes everything
+    return {"ok": True}
+
+
 def api_status(_arg, _rest):
-    """`update`: the number of a newer Rouge, or ""."""
-    return {"threads": DB.count(), "update": UPDATE, "update_page": RELEASES, "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
+    """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does.
+    `restore`: "Restore favourites" can be double-clicked here."""
+    return {"no_icon": bool(ICON) and not ICON.visible(), "restore": WINDOWS,
+            "threads": DB.count(), "update": UPDATE, "update_page": RELEASES, "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
             "slowdown": THROTTLE.note, "probe_stats": THROTTLE.stats()}
 
 
@@ -2206,10 +2251,10 @@ API = {"search": api_search, "add": api_add, "thread": api_thread, "picture": ap
        "kwclick": lambda a, r: done(DB.kw_click, a("w")), "logsearch": lambda a, r: done(DB.log_query, a("q")),
        "history_clear": lambda a, r: done(DB.clear, "history"), "favs_clear": lambda a, r: done(DB.clear, "favs"),
        "img_favs_clear": lambda a, r: done(DB.clear, "img_favs"), "fav_toggle": lambda a, r: {"fav": DB.toggle("favs", int(r))},
-       "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
+       "quit": api_quit, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
 # These change something. Only Rouge's own page may use them: it sends the X-Rouge header, which a browser never lets
 # another website add. Without this, any site open in the same browser could quietly empty the favourites.
-CHANGES = {"history_clear", "favs_clear", "img_favs_clear", "fav_toggle", "img_fav_toggle", "kwclick", "logsearch", "add"}
+CHANGES = {"history_clear", "favs_clear", "img_favs_clear", "fav_toggle", "img_fav_toggle", "kwclick", "logsearch", "add", "quit"}
 _HUNG_UP = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)      # the browser closed the page meanwhile
 
 
@@ -2258,6 +2303,13 @@ def right_password(lock, password):
         return right
     finally:
         _one_try.release()
+
+
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """Without looking up this computer's own name first: on a Mac that can take half a minute."""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2361,6 +2413,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "not allowed: refresh the page"}, 403)
         elif not self._on_this_pc() and not self._signed_in():
             self._knock(path)
+        elif name == "quit" and not self._on_this_pc():
+            self._json({"error": "only on the computer Rouge runs on"}, 403)
         elif path == "/password" and self._on_this_pc():
             self._choose_password()
         elif path in ("/login", "/password"):               # signed in already
@@ -2408,15 +2462,20 @@ class Helper:
     """The picture-search helper (looks folder, optional; ~5 GB of memory): runs for as long as Rouge does."""
     folder, program = os.path.join(HERE, "looks"), None
 
+    @classmethod
+    def here(cls):
+        return os.path.exists(os.path.join(cls.folder, "looks_server.py"))
+
     def start(self):
         """With the Python named in looks/python.txt, else the normal one."""
         script = os.path.join(self.folder, "looks_server.py")
-        if not os.path.exists(script) or answers(urlsplit(LOOKS_URL).port):
+        if not self.here() or answers(urlsplit(LOOKS_URL).port):
             return
         named = attempt(lambda: read_file(os.path.join(self.folder, "python.txt")).decode("utf-8-sig").splitlines()[0].strip())
-        self.program = subprocess.Popen([named or "pythonw.exe", "-I", script, "--with-rouge"], cwd=self.folder, close_fds=True,
+        self.program = subprocess.Popen([named or ("pythonw.exe" if WINDOWS else "python3"), "-I", script, "--with-rouge"],
+                                        cwd=self.folder, close_fds=True,
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                        creationflags=0x08000000)       # no window
+                                        creationflags=0x08000000 if WINDOWS else 0)       # no window
 
     def ready(self):
         """It has loaded, or it isn't part of this copy of Rouge."""
@@ -2446,23 +2505,37 @@ def upkeep():
     every(3600, weekly_fav_copy)                            # looked at every hour, as the PC isn't always on
     if DB.write(f"DELETE FROM threads WHERE forum_id IS NULL OR forum_id NOT IN ({marks(SCOPE)})", [SCOPE]):
         DB.drop_caches()
-    every(0, PROBER.run)
-    every(6 * 3600, fill_studios)
-    every(12 * 3600, refresh_views, first=600)
-    every(0, star_photo_next)
+    if not NO_FEED:
+        every(0, PROBER.run)
+        every(6 * 3600, fill_studios)
+        every(12 * 3600, refresh_views, first=600)
+        every(0, star_photo_next)
     attempt(DB.make_home)                                   # so the first visit doesn't wait ~2 s
 
 
 def main():
     """One program: the engine, the icon by the clock, and the page in the browser."""
-    import tray                             # here, as the picture-search programs import this file without it
-    if "--get-picture-search" in sys.argv or "--read-new-pictures" in sys.argv:     # a job of its own, with its own window
+    global ICON
+    if WINDOWS:                             # here, as the picture-search programs import this file without it
+        import tray
+    elif MAC:
+        import tray_mac as tray
+    else:
+        import tray_linux as tray
+    ICON = tray
+    if WINDOWS and ("--get-picture-search" in sys.argv or "--read-new-pictures" in sys.argv):    # a job of its own, with its own window
         import search_setup
         return search_setup.main(tray.first_copy, os.path.join(tray.ICON_DIR, "rouge.ico"))
     url, helper = f"http://localhost:{PORT}", Helper()
     show = (lambda: None) if BACKGROUND else (lambda: webbrowser.open(url))
-    if getattr(sys, "frozen", False):       # programs started from the exe look for their own DLLs, not in its unpack folder
+    if BUILT and WINDOWS:                   # programs started from the exe look for their own DLLs, not in its unpack folder
         ctypes.windll.kernel32.SetDllDirectoryW(None)
+    elif BUILT and not MAC:                 # the same for Linux: the browser must not load Rouge's libraries
+        before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if before:
+            os.environ["LD_LIBRARY_PATH"] = before
+        elif sys._MEIPASS in os.environ.get("LD_LIBRARY_PATH", ""):
+            del os.environ["LD_LIBRARY_PATH"]
     if not tray.first_copy(f"Rouge-{PORT}") or answers(PORT):   # never let two copies write index.db at once
         print(f"Rouge is already running at {url}")
         for _ in range(90):                                     # the other one may still be starting
@@ -2475,7 +2548,7 @@ def main():
         global DB, WORDS
         try:
             os.makedirs(CACHE_DIR, exist_ok=True)
-            srv = ThreadingHTTPServer(("", PORT), Handler)      # all addresses: phones on the wifi too
+            srv = Server(("", PORT), Handler)      # all addresses: phones on the wifi too
             db = DbIndex(os.path.join(HERE, "index.db"))
             WORDS = search_words.Words(db, FOLDERS[::-1], os.path.join(HERE, "looks", "looks.db"))
             DB = db
