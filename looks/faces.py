@@ -41,6 +41,16 @@ MIN_FACE = 28             # smallest face (pixels, short side) worth reading
 MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
 
 
+def _choose_on_processor():
+    """Apple's graphics get the face finder's last step wrong, choosing the good boxes out of thousands: the processor does that one."""
+    from ultralytics.utils import nms
+    choose = nms.non_max_suppression
+    if choose.__name__ != "on_processor":
+        def on_processor(found, *a, **k):
+            return choose((found[0] if isinstance(found, (list, tuple)) else found).cpu(), *a, **k)
+        nms.non_max_suppression = on_processor
+
+
 class FaceReader:
     """Loads the three models once. device: the graphics card (indexer, live checks) or "cpu"."""
 
@@ -50,6 +60,8 @@ class FaceReader:
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
         self.device = device
+        if device == "mps":
+            _choose_on_processor()
         self.yolo = YOLO(os.path.join(FACE_DIR, "face_yolov8m.pt"))
         prov = (["CUDAExecutionProvider", "CPUExecutionProvider"] if device == "cuda"
                 else ["CPUExecutionProvider"])

@@ -44,6 +44,33 @@ class Pictures(BaseHTTPRequestHandler):
         pass
 
 
+# every model once on the card and once on the processor: do they say the same?
+SAME_ANSWERS = """
+import deep_store as D, faces as F, tagger as T, torch, numpy as np, os, platform, time
+from PIL import Image
+from transformers import AutoModel, AutoProcessor
+ims = [Image.open(r'%s/' + f).convert('RGB') for f in ('astronaut.png', 'chelsea.png', 'coffee.png')]
+folder = os.path.join('model', 'siglip2-large-patch16-384')
+proc = AutoProcessor.from_pretrained(folder, backend='torchvision')
+def looks(device, kind):
+    m = AutoModel.from_pretrained(folder, dtype=kind).to(device).eval()
+    m.text_model = None
+    with torch.no_grad():
+        v = m.get_image_features(**proc(images=ims, return_tensors='pt').to(device, kind))
+    v = getattr(v, 'pooler_output', v).float().cpu()
+    return v / v.norm(dim=-1, keepdim=True)
+print(platform.platform(), '| torch', torch.__version__, '|', D.CARD)
+a, b = looks('cpu', torch.bfloat16), looks(D.CARD, torch.float16)
+alike = (a * b).sum(1).min().item()
+print('fingerprints: %%.4f alike' %% alike)
+a, b = T.Tagger('cpu').probs(ims), T.Tagger().probs(ims)
+off = float(np.abs(a - b).max())
+print('tags: at most %%.3f apart' %% off)
+a, b = F.FaceReader('cpu')._boxes(ims), F.FaceReader()._boxes(ims)
+print('faces on the processor', [[[round(v) for v in x] for x in p] for p in a], 'on the card', [[[round(v) for v in x] for x in p] for p in b])
+boxes = [len(p) for p in a] == [len(p) for p in b] and all(abs(u - v) < 6 for p, q in zip(a, b) for x, y in zip(p, q) for u, v in zip(x, y))
+assert alike > .99 and off < .1 and boxes
+"""
 # the other reader, which reads every picture of a person's sets with several models and threads at once
 WHOLE_SETS = """
 import model_reader as m, tagger as T, deep_store as D, numpy as np, time
@@ -106,7 +133,7 @@ def own_python(rouge, code):
     env = dict(rouge.env, SSL_CERT_FILE=os.path.join(looks, "python/lib/python3.13/site-packages/certifi/cacert.pem"))
     p = subprocess.run([os.path.join(looks, "python/bin/python3"), "-c", "import sys; sys.path.insert(0, '.')\n" + code], cwd=looks, env=env,
                        capture_output=True, text=True, timeout=600)
-    print("       " + (p.stdout + ("" if p.returncode == 0 else p.stderr[-3000:])).strip().replace("\n", "\n       "), flush=True)
+    print("       " + (p.stdout + ("" if p.returncode == 0 else p.stderr[-2500:])).strip().replace("\n", "\n       "), flush=True)
     return p.returncode == 0
 
 
@@ -161,9 +188,17 @@ def without_card(rouge):
 
 
 def with_card(rouge):
+    for file, data in FILES.items():
+        with open(os.path.join(rouge.home, file), "wb") as f:
+            f.write(data)
+    print("The models")                                 # all three before judging any, so that one run tells everything
+    same = own_python(rouge, SAME_ANSWERS % rouge.home)
+    whole = own_python(rouge, WHOLE_SETS % rouge.home)
     print("Reading the pictures")
     s = job("read", 15)
-    must(s["result"] and s["result"][0], "it reads them")
+    must(same, "the card and the processor give the same answers")
+    must(whole, "the reader for whole sets sees what is in the pictures")
+    must(s["result"] and s["result"][0], "the pictures are read")
     must(until(lambda: helper()["ready"] and helper()["pictures"] == 3, 120), "the search has all three")
     print("       " + json.dumps(helper()))
     finding()
@@ -178,11 +213,6 @@ def with_card(rouge):
     must(until(scores, 120), "the faces in a set are read")
     print("       " + json.dumps(scores()))
     must(scores()["scores"][0] > .5 > scores()["scores"][1], "the astronaut smiles, the cat doesn't")
-    print("Reading whole sets")
-    for file, data in FILES.items():
-        with open(os.path.join(rouge.home, file), "wb") as f:
-            f.write(data)
-    must(own_python(rouge, WHOLE_SETS % rouge.home), "that reader sees what is in them")
 
 
 def finding():

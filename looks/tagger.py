@@ -37,8 +37,8 @@ class Tagger:
         self.model = timm.create_model("local-dir:" + MODEL_DIR, pretrained=True).eval()
         self.model = self.model.to(device, torch.float16)
         cfg = self.model.pretrained_cfg
-        self.mean = torch.tensor(cfg.get("mean", (0.5, 0.5, 0.5)), device=device).view(1, 3, 1, 1)
-        self.std = torch.tensor(cfg.get("std", (0.5, 0.5, 0.5)), device=device).view(1, 3, 1, 1)
+        self.mean = torch.tensor(cfg.get("mean", (0.5, 0.5, 0.5))).view(1, 3, 1, 1)
+        self.std = torch.tensor(cfg.get("std", (0.5, 0.5, 0.5))).view(1, 3, 1, 1)
 
     @staticmethod
     def _square(im):
@@ -56,10 +56,10 @@ class Tagger:
         if not images:
             return np.zeros((0, len(TAGS)), np.float32)
         arr = np.stack([np.asarray(self._square(im), np.float32) / 255 for im in images])
+        x = torch.from_numpy(arr).permute(0, 3, 1, 2)
+        x = ((x - self.mean) / self.std)[:, [2, 1, 0]].contiguous()         # the WD taggers take BGR
         with D.TURN:
-            x = torch.from_numpy(arr).to(self.device).permute(0, 3, 1, 2)
-            x = ((x - self.mean) / self.std)[:, [2, 1, 0]]          # the WD taggers take BGR
-            p = torch.sigmoid(self.model(x.half()).float())
+            p = torch.sigmoid(self.model(x.half().to(self.device)).float())
             return p.cpu().numpy()
 
 
