@@ -11,6 +11,8 @@ import os
 import numpy as np
 import torch
 
+import deep_store as D
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(HERE, "model", "wd-eva02-large-tagger-v3")
 KEEP = 0.20                     # store tags at least this sure (search decides its own cut-off)
@@ -29,7 +31,7 @@ USEFUL = np.array([c != 4 for _, c in TAGS])          # not anime characters
 
 
 class Tagger:
-    def __init__(self, device="cuda"):
+    def __init__(self, device=D.CARD):
         import timm
         self.device = device
         self.model = timm.create_model("local-dir:" + MODEL_DIR, pretrained=True).eval()
@@ -54,10 +56,11 @@ class Tagger:
         if not images:
             return np.zeros((0, len(TAGS)), np.float32)
         arr = np.stack([np.asarray(self._square(im), np.float32) / 255 for im in images])
-        x = torch.from_numpy(arr).to(self.device).permute(0, 3, 1, 2)
-        x = ((x - self.mean) / self.std)[:, [2, 1, 0]]          # the WD taggers take BGR
-        p = torch.sigmoid(self.model(x.half()).float())
-        return p.cpu().numpy()
+        with D.TURN:
+            x = torch.from_numpy(arr).to(self.device).permute(0, 3, 1, 2)
+            x = ((x - self.mean) / self.std)[:, [2, 1, 0]]          # the WD taggers take BGR
+            p = torch.sigmoid(self.model(x.half()).float())
+            return p.cpu().numpy()
 
 
 def pack(p):

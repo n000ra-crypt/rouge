@@ -2,7 +2,7 @@
 
 Reads the saved preview links of every photo set from Rouge's index.db (read-only, never
 asks the forum's feed for anything), downloads those small pictures, and stores one
-fingerprint per picture in looks.db. Needs an NVIDIA graphics card.
+fingerprint per picture in looks.db. Needs an NVIDIA graphics card, or a Mac with Apple's chip.
 
 Also reads the faces in those pictures (faces.py: emotions, eyes, mouth, gaze, head angle) for
 the expression search. Sets fingerprinted before faces existed get a faces-only pass (their
@@ -209,8 +209,8 @@ def main():
     a = ap.parse_args()
     a.no_faces = not a.thumb_faces      # 12-19: faces come from faces_full.py (full-size pictures)
 
-    if not torch.cuda.is_available():
-        sys.exit("No graphics card visible to this Python. It needs PyTorch with CUDA.")
+    if not D.has_card():
+        sys.exit("No graphics card visible to this Python. It needs PyTorch with CUDA (on a Mac: with MPS).")
     lock = take_lock()  # noqa: F841 - held until exit
     looks = open_looks_db(a.looks_db)
     todo = [(tid, links, None) for tid, links in sets_to_do(a.viper_db, looks, a.retry_empty)]
@@ -224,9 +224,9 @@ def main():
         return
 
     proc = AutoProcessor.from_pretrained(MODEL_DIR, backend="torchvision")   # the faster picture resizer
-    model = AutoModel.from_pretrained(MODEL_DIR, dtype=torch.float16).cuda().eval()
+    model = AutoModel.from_pretrained(MODEL_DIR, dtype=torch.float16).to(D.CARD).eval()
     model.text_model = None           # only the picture side is needed here
-    reader = None if a.no_faces else F.FaceReader("cuda")
+    reader = None if a.no_faces else F.FaceReader()
 
     start, done_sets, done_pics, bad_rounds = time.time(), 0, 0, 0
     T = dict.fromkeys(['wait for downloads', 'fingerprints', 'faces', 'saving'], 0.0)
@@ -277,7 +277,7 @@ def main():
         with torch.no_grad():
             for k in range(0, len(new), BATCH):
                 part = new[k:k + BATCH]
-                inp = proc(images=[im for _, _, im in part], return_tensors="pt").to("cuda", torch.float16)
+                inp = proc(images=[im for _, _, im in part], return_tensors="pt").to(D.CARD, torch.float16)
                 v = model.get_image_features(**inp)
                 v = getattr(v, "pooler_output", v)          # transformers 5 wraps the numbers
                 v = (v / v.norm(dim=-1, keepdim=True)).cpu().numpy().astype("float16")

@@ -32,7 +32,11 @@ Rouge isn't registered with Apple, so the first time your Mac says it can't be o
 choose Privacy & Security, scroll down to the line about Rouge and click "Open Anyway". Each new version needs this once.
 
 Rouge's icon appears in the menu bar at the top and in the Dock. Click the one in the menu bar to open the page again or to close
-Rouge. The library is kept in `Library/Application Support/Rouge` in your home folder. The Mac version has no picture search yet.
+Rouge. The library is kept in `Library/Application Support/Rouge` in your home folder.
+
+On a Mac with Apple's own chip (M1 or newer) and macOS 14 or newer you can add picture search: at the bottom of the home page, under
+"Search by look", click "Set it up". Rouge fetches it once (about 5 GB; have 12 GB free) and shows how far it is. Then click
+"Read new pictures" there, and again now and then. It all runs on your own Mac.
 
 ### Linux
 
@@ -74,7 +78,7 @@ Rouge speaks plain http, so keep it on your own network and don't open its port 
 ## What it does
 
 - Search by name, studio or title, with typing mistakes put right and "without ..." understood.
-- Search by look ("red dress") and by face expression, when the optional picture search is set up (Windows and Linux, see [looks](looks/README.md)).
+- Search by look ("red dress") and by face expression, when the optional picture search is set up (see [looks](looks/README.md)).
 - Home page with trending sets, the week's most wanted, newest sets, studios and names.
 - Full-size viewer, history, favourite sets and favourite pictures (with a weekly saved copy).
 - Works on a phone.

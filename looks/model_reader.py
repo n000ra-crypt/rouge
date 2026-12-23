@@ -76,7 +76,7 @@ def borrow_rouge_code():
     eng = os.path.join(HERE, "reader_engine")
     os.makedirs(eng, exist_ok=True)
     for f in ("viper_app.py", "name_finder.py", "search_words.py", "real_words.txt.gz"):   # viper_app needs the other three
-        if os.path.exists(os.path.join(ROUGE, f)):         # the Linux app puts them into reader_engine itself
+        if os.path.exists(os.path.join(ROUGE, f)):         # the Mac and Linux apps put them into reader_engine themselves
             shutil.copy2(os.path.join(ROUGE, f), os.path.join(eng, f))
     sys.path.insert(0, eng)
     saved, sys.argv = sys.argv, ["viper_app.py", "8698", "--background"]
@@ -99,11 +99,11 @@ class Reader:
         self.torch, self.F, self.T = torch, F, T
         md = os.path.join(HERE, "model", "siglip2-large-patch16-384")
         self.proc = AutoProcessor.from_pretrained(md, backend="torchvision")
-        self.model = AutoModel.from_pretrained(md, dtype=torch.float16).cuda().eval()
+        self.model = AutoModel.from_pretrained(md, dtype=torch.float16).to(D.CARD).eval()
         self.model.text_model = None
-        self.tagger = T.Tagger("cuda")
+        self.tagger = T.Tagger()
         self.pool, self.side = ThreadPoolExecutor(FACE_READERS), ThreadPoolExecutor(1)
-        self.faces = [F.FaceReader("cuda") for _ in range(FACE_READERS)]
+        self.faces = [F.FaceReader() for _ in range(FACE_READERS)]
 
     def _faces(self, k, images):
         from PIL import Image
@@ -122,10 +122,11 @@ class Reader:
         out = []
         with self.torch.inference_mode():
             for j in range(0, len(images), 16):
-                inp = self.proc(images=images[j:j + 16], return_tensors="pt").to("cuda", self.torch.float16)
-                v = self.model.get_image_features(**inp)
-                v = getattr(v, "pooler_output", v)
-                out += [x.tobytes() for x in (v / v.norm(dim=-1, keepdim=True)).cpu().numpy().astype("float16")]
+                inp = self.proc(images=images[j:j + 16], return_tensors="pt")
+                with D.TURN:
+                    v = self.model.get_image_features(**inp.to(D.CARD, self.torch.float16))
+                    v = getattr(v, "pooler_output", v)
+                    out += [x.tobytes() for x in (v / v.norm(dim=-1, keepdim=True)).cpu().numpy().astype("float16")]
         return out
 
     def _tags(self, images):
@@ -162,14 +163,6 @@ def load_reader():
     return when_free("loading", Reader)
 
 
-def free_card():
-    """Give the graphics card back. The caller has already let go of the reader."""
-    import gc
-    import torch
-    gc.collect()
-    torch.cuda.empty_cache()
-
-
 def when_free(what, fn):
     """Run fn; when the graphics card is full (ComfyUI...), wait for room instead of giving up."""
     for turn in range(60):
@@ -180,10 +173,7 @@ def when_free(what, fn):
                 raise
             if turn % 10 == 0:
                 log(f"graphics card is full ({what}), waiting for room")
-        import gc
-        import torch
-        gc.collect()                      # outside the except: the failed try's memory is let go first
-        torch.cuda.empty_cache()
+        D.free_card()                     # outside the except: the failed try's memory is let go first
         time.sleep(20)
     raise MemoryError("the graphics card stayed full for 20 minutes")
 
@@ -262,7 +252,7 @@ def main():
                 reader = ready.result()
                 while D.comfy_busy():             # step aside: models off the graphics card until it is done
                     reader = ready = None
-                    free_card()
+                    D.free_card()
                     ready = loader.submit(load_reader)
                     reader = ready.result()
                 t0 += time.time() - before        # waiting and loading don't count in the pace

@@ -1,6 +1,8 @@
-"""Does picture search work on Linux, from "Set it up" to finding something?   python packaging/check_search.py <Rouge.AppImage> [--no-card]
+"""Does picture search work on Linux and on a Mac, from "Set it up" to finding something?
 
-The real thing: it fetches the 8 GB, reads three made-up sets of one public picture each (an astronaut, a cat, a cup of coffee, from
+    python packaging/check_search.py <Rouge.AppImage or Rouge.app/Contents/MacOS/Rouge> [--no-card]
+
+The real thing: it fetches everything (8 GB, on a Mac 5), reads three made-up sets of one public picture each (an astronaut, a cat, a cup of coffee, from
 scikit-image) with the graphics card, and searches them. Rouge gets a home folder of its own and may only reach the places picture
 search is fetched from (ROUGE_TEST_HOSTS), never the forum or the picture sites.
 --no-card: on a computer without an NVIDIA card, everything up to the point where the card is needed.
@@ -40,6 +42,26 @@ class Pictures(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+# the other reader, which reads every picture of a person's sets with several models and threads at once
+WHOLE_SETS = """
+import model_reader as m, tagger as T, deep_store as D, numpy as np, time
+from PIL import Image
+m.borrow_rouge_code()
+r = m.Reader()
+print('expressions run on', r.faces[0].emo.get_providers()[0], '| the rest on', D.CARD)
+ims = [Image.open(r'%s/' + f).convert('RGB') for f in ('astronaut.png', 'chelsea.png', 'coffee.png')] * 16
+r.read(ims[:3]); began = time.time(); got = r.read(ims)
+print(f'{len(ims) / (time.time() - began):.1f} pictures a second')
+vecs = np.stack([np.frombuffer(v, 'float16') for v, _, _ in got]).astype('float32')
+same = vecs @ vecs.T
+print('alike: the same picture', same[0::3, 0::3].min().round(3), 'another one', same[0::3, 1::3].max().round(3))
+tags = [[T.TAG_NAMES[t] for t in T.unpack(b)[0]] for _, b, _ in got[:3]]
+print([t[:8] for t in tags], 'faces', [len(f) for _, _, f in got[:3]])
+assert np.isfinite(vecs).all() and same[0::3, 0::3].min() > .99 and same[0::3, 1::3].max() < .9
+assert 'cat' in tags[1] and 'cup' in tags[2] and '1girl' in tags[0] and len(got[0][2]) >= 1
+"""
 
 
 def get(path, body=None):
@@ -124,7 +146,7 @@ def without_card(rouge):
     S.use(rouge.library)
     for turn in range(4):                               # these machines have no desktop: install what it says is missing
         try:
-            S.try_linux_parts(S.Job())
+            S.try_parts(S.Job())
             break
         except S.Problem as e:
             print("       " + str(e), flush=True)
@@ -156,9 +178,10 @@ def with_card(rouge):
     print("       " + json.dumps(scores()))
     must(scores()["scores"][0] > .5 > scores()["scores"][1], "the astronaut smiles, the cat doesn't")
     print("Reading whole sets")
-    must(own_python(rouge, "import model_reader as m; m.borrow_rouge_code(); r = m.Reader(); import torch\n"
-                           "print('expressions run on', r.faces[0].emo.get_providers()[0], '|', torch.cuda.get_device_name(0), '|', torch.version.cuda)"),
-         "that reader starts")
+    for file, data in FILES.items():
+        with open(os.path.join(rouge.home, file), "wb") as f:
+            f.write(data)
+    must(own_python(rouge, WHOLE_SETS % rouge.home), "that reader sees what is in them")
 
 
 def finding():
@@ -170,9 +193,10 @@ def finding():
 def main():
     if C.answers() or until(helper, 1):
         raise SystemExit("Something already answers on port 8642 or 8643.")
-    here = os.path.dirname(os.path.abspath(sys.argv[1]))
-    subprocess.run([os.path.abspath(sys.argv[1]), "--appimage-extract"], cwd=here, check=True, stdout=subprocess.DEVNULL)   # online machines can't mount it
-    program = os.path.join(here, "squashfs-root", "app", "Rouge")
+    program = os.path.abspath(sys.argv[1])
+    if not C.MAC:                                       # online machines can't mount an AppImage
+        subprocess.run([program, "--appimage-extract"], cwd=os.path.dirname(program), check=True, stdout=subprocess.DEVNULL)
+        program = os.path.join(os.path.dirname(program), "squashfs-root", "app", "Rouge")
     threading.Thread(target=C.PictureHost(("127.0.0.1", C.PICTURES), Pictures).serve_forever, daemon=True).start()
     rouge = C.Rouge(program)
     if NO_CARD:

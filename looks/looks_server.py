@@ -52,7 +52,6 @@ import hashlib
 import io
 import re
 import urllib.request
-import gc
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -499,7 +498,7 @@ _reader = None
 def reader():
     global _reader
     if _reader is None:              # loaded on first use (a few hundred MB on the graphics card)
-        _reader = F.FaceReader("cuda" if torch.cuda.is_available() else "cpu")
+        _reader = F.FaceReader(D.CARD if D.has_card() else "cpu")
     return _reader
 
 
@@ -521,9 +520,8 @@ def unload_reader():
     global _reader
     if _reader is not None:
         _reader = None
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        if D.has_card():
+            D.free_card()
         print("face reader unloaded (idle)", flush=True)
 
 

@@ -1,5 +1,5 @@
-# The long check of picture search on Linux, as far as it goes without a graphics card: it fetches the whole 8 GB.
-# With a card: packaging/linux_card.ipynb.
+# The long check of picture search: it fetches everything (8 GB, on a Mac 5) and searches three public pictures.
+# GitHub's Linux machines have no graphics card, so there it goes as far as it can without; with a card: packaging/linux_card.ipynb.
 name: Picture search
 on:
   workflow_dispatch:
@@ -21,7 +21,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.14"}
-      - run: df -h / /mnt; sudo mkdir -p /mnt/t && sudo chmod 777 /mnt/t
+      - run: sudo mkdir -p /mnt/t && sudo chmod 777 /mnt/t
       - run: sh packaging/linux.sh
       - run: python packaging/check_search.py dist/Rouge.AppImage --no-card
         env: {TMPDIR: /mnt/t}
+
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: sh packaging/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-search, path: dist/Rouge.dmg, if-no-files-found: error, retention-days: 1}
+
+  mac-check:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: mac-search}
+      - run: |
+          python -m pip install --quiet Pillow
+          hdiutil attach -nobrowse -mountpoint /tmp/rouge-disk Rouge.dmg
+          cp -R /tmp/rouge-disk/Rouge.app /Applications/
+          hdiutil detach /tmp/rouge-disk
+      - run: python packaging/check_search.py /Applications/Rouge.app/Contents/MacOS/Rouge

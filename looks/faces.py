@@ -20,6 +20,8 @@ import os
 import numpy as np
 from PIL import Image
 
+import deep_store as D
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FACE_DIR = os.path.join(HERE, "model", "faces")
 EMOTIONS = ["anger", "contempt", "disgust", "fear", "happiness", "neutral", "sadness", "surprise"]
@@ -40,9 +42,9 @@ MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224,
 
 
 class FaceReader:
-    """Loads the three models once. device: "cuda" (indexer, live checks) or "cpu"."""
+    """Loads the three models once. device: the graphics card (indexer, live checks) or "cpu"."""
 
-    def __init__(self, device="cuda"):
+    def __init__(self, device=D.CARD):
         import onnxruntime as ort
         from ultralytics import YOLO
         import mediapipe as mp
@@ -64,8 +66,9 @@ class FaceReader:
 
     # ------------------------------------------------------------------ steps
     def _boxes(self, images):
-        res = self.yolo.predict(images, conf=0.40, imgsz=640, verbose=False,
-                                device=0 if self.device == "cuda" else "cpu", half=self.device == "cuda")
+        with D.TURN:
+            res = self.yolo.predict(images, conf=0.40, imgsz=640, verbose=False,
+                                    device=0 if self.device == "cuda" else self.device, half=self.device == "cuda")
         out = []
         for r in res:
             out.append([tuple(float(v) for v in b) for b in r.boxes.xyxy.cpu().numpy()])

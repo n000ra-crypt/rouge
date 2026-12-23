@@ -1205,7 +1205,7 @@ function showUpdate(s) {
 function hideUpdate() { kept.set("update-seen", $("update").dataset.no); $("update").hidden = true; }
 // Some Linux desktops have no place for Rouge's icon: then the page offers what its menu does.
 function showClose(s) { $("no-icon").hidden = !s.no_icon || !["localhost", "127.0.0.1"].includes(location.hostname); }
-// Linux: picture search is set up and fed here (on Windows the installer and the Start menu do it). Only with a card that can.
+// Mac and Linux: picture search is set up and fed here (on Windows the installer and the Start menu do it). Only where it can work.
 let lookTimer = 0;
 async function showByLook(what = "") {
   clearTimeout(lookTimer);
@@ -1218,7 +1218,7 @@ async function showByLook(what = "") {
   const next = s.ready ? "read" : "get", go = $("by-look-go"), bar = $("by-look-bar");
   $("by-look-text").textContent = s.doing ? s.text : s.result ? s.result[1] : s.ready
     ? "Rouge can find what is in the pictures. Let it read the new ones now and then. The first time can take hours: keep Rouge open, and stop whenever you like. It carries on from there."
-    : "Type “red dress” or “smiling” and Rouge finds it in the pictures themselves. Everything happens on this computer, with its NVIDIA card. To set it up, Rouge fetches about 8 GB once. It needs 20 GB of free space.";
+    : `Type “red dress” or “smiling” and Rouge finds it in the pictures themselves. Everything happens on this computer, with ${s.with}. To set it up, Rouge fetches about ${s.gb} GB once. It needs ${s.room} GB of free space.`;
   bar.hidden = !s.doing;
   bar.classList.toggle("moving", s.share === null);
   bar.firstElementChild.style.width = s.share === null ? "" : 100 * s.share + "%";

@@ -43,7 +43,7 @@ from PIL import Image, ImageOps
 import name_finder
 import search_words
 
-VERSION = "1.2.0"                   # the exe, the installer and the Mac app take theirs from here
+VERSION = "1.3.0"                   # the exe, the installer and the Mac app take theirs from here
 RELEASES = "https://github.com/n000ra-crypt/rouge/releases/latest"
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
@@ -2235,7 +2235,7 @@ def api_quit(_arg, _rest):
     return {"ok": True}
 
 
-SEARCH_SETUP = None                 # Linux: search_setup.py, which works for the page there. Elsewhere it is a program of its own, or there is none
+SEARCH_SETUP = None                 # Mac and Linux: search_setup.py, which works for the page there. On Windows it is a program of its own
 
 
 def api_picture_search(_arg, what):
@@ -2482,7 +2482,8 @@ class Helper:
 
     @classmethod
     def here(cls):
-        """Its files are there. On Linux they come first and the rest is fetched after them, so there python.txt says it is complete."""
+        """Its files are there. On a Mac and on Linux they come first
+        and the rest is fetched after them, so there python.txt says it is complete."""
         return os.path.exists(os.path.join(cls.folder, "looks_server.py" if WINDOWS else "python.txt"))
 
     def start(self):
@@ -2545,8 +2546,9 @@ def main():
     elif MAC:
         import tray_mac as tray
     else:
-        import search_setup as SEARCH_SETUP
         import tray_linux as tray
+    if not WINDOWS:
+        import search_setup as SEARCH_SETUP
         SEARCH_SETUP.use(HERE)
     ICON = tray
     if WINDOWS and ("--get-picture-search" in sys.argv or "--read-new-pictures" in sys.argv):    # a job of its own, with its own window
