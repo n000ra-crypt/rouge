@@ -17,7 +17,7 @@ Click the file for your computer to download it:
 | Windows, with picture search | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
 | Windows, just the program | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
 | Mac, with picture search on Apple's own chips | [**Rouge-Deluxe.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg) | [Mac steps](#mac) |
-| Linux | [**Rouge.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.AppImage) | [Linux steps](#linux) |
+| Linux, with picture search on NVIDIA cards | [**Rouge-Deluxe.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.AppImage) | [Linux steps](#linux) |
 
 These links always give you the [newest version](https://github.com/n000ra-crypt/rouge/releases/latest). Once Rouge runs, its page
 opens in your browser. The library starts empty and fills up by itself, newest sets first.
@@ -50,7 +50,7 @@ On a Mac with Apple's own chip (M1 or newer, [is mine one?](https://support.appl
 
 ### Linux
 
-**[Rouge.AppImage](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.AppImage)**, for 64-bit Intel and AMD PCs with Ubuntu 22.04, Debian 12 or anything newer. Right-click it, open Properties,
+**[Rouge-Deluxe.AppImage](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.AppImage)**, for 64-bit Intel and AMD PCs with Ubuntu 22.04, Debian 12 or anything newer. Right-click it, open Properties,
 allow it to run as a program, then double-click it ([more about AppImage files](https://docs.appimage.org/introduction/quickstart.html)).
 
 Rouge's icon appears in the panel: click it to open [Rouge's page](http://localhost:8642) again or to close Rouge. On desktops without a place for such icons, "Close Rouge" is at the bottom of the home page
