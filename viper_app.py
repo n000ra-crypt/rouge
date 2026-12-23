@@ -53,9 +53,12 @@ RUN_ID = str(int(time.time())).encode()         # which start of Rouge this is: 
 WINDOWS, MAC, BUILT = sys.platform == "win32", sys.platform == "darwin", getattr(sys, "frozen", False)     # BUILT: the exe or the app
 NO_FEED = bool(os.environ.get("ROUGE_NO_FEED"))         # check_build.py: no crawling, and no way out to the forum or the picture sites
 if NO_FEED:
+    _MAY = tuple(os.environ.get("ROUGE_TEST_HOSTS", "").split())       # check_search.py: where picture search is fetched from
+
     def _stay_here(address, *args, _connect=socket.create_connection, **kw):
         """In the place of socket.create_connection, which every request goes through."""
-        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname):
+        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname) and \
+                not any(f".{address[0]}".endswith("." + name) for name in _MAY):
             raise OSError(f"ROUGE_NO_FEED: {address[0]} is not asked")
         return _connect(address, *args, **kw)
     socket.create_connection = _stay_here

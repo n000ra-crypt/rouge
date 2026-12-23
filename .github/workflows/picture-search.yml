@@ -1,0 +1,27 @@
+# The long check of picture search on Linux, as far as it goes without a graphics card: it fetches the whole 8 GB.
+# With a card: packaging/linux_card.ipynb.
+name: Picture search
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-picture-search]
+    paths-ignore: ["**.md", "screenshots/**", "**.ipynb"]
+permissions:
+  contents: read
+concurrency:
+  group: search-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUNBUFFERED: "1"
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: df -h / /mnt; sudo mkdir -p /mnt/t && sudo chmod 777 /mnt/t
+      - run: sh packaging/linux.sh
+      - run: python packaging/check_search.py dist/Rouge.AppImage --no-card
+        env: {TMPDIR: /mnt/t}
