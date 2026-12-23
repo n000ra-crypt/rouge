@@ -227,6 +227,7 @@ def get_python(job):
     folder, pack = os.path.join(LOOKS, "python"), os.path.join(LOOKS, "python.zip" if WINDOWS else "python.tar.gz")
     if not os.path.exists(OWN_PYTHON):
         url, *check = PYTHON_ZIP if WINDOWS else PYTHON_LINUX
+        job.say("Getting Python...", 0)
         download(job, url, pack, *check, lambda mb: job.say("Getting Python...", mb / ALL_MB))
         if WINDOWS:
             with zipfile.ZipFile(pack) as z:
@@ -262,8 +263,9 @@ def try_linux_parts(job):
         missing = re.search(r"(lib[\w.+-]+?\.so[.\d]*): cannot open", "".join(last))
         if not missing:
             raise
-        raise Problem(f"Everything is downloaded, but this Linux doesn't have {missing[1]}, which picture search needs. Install it with "
-                      "your system's software manager, then start this again.") from None
+        package = {"libGL.so.1": "libgl1", "libEGL.so.1": "libegl1", "libGLESv2.so.2": "libgles2"}.get(missing[1])
+        raise Problem(f"Everything is downloaded, but this Linux doesn't have {missing[1]}, which picture search needs. Install it"
+                      + (f" (on Ubuntu, Debian and Mint the package is called {package})" if package else "") + ", then start this again.") from None
 
 
 def get_picture_search(job):

@@ -8,6 +8,7 @@ Needs Pillow, 20 GB of free space, and the ports 8642 and 8643.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -119,6 +120,17 @@ def setting_up(rouge):
 
 def without_card(rouge):
     print("What works without a card")
+    import search_setup as S
+    S.use(rouge.library)
+    for turn in range(4):                               # these machines have no desktop: install what it says is missing
+        try:
+            S.try_linux_parts(S.Job())
+            break
+        except S.Problem as e:
+            print("       " + str(e), flush=True)
+            package = re.search(r"called (lib\w+)", str(e))
+            must(package and turn < 3, "it says what is missing")
+            subprocess.run(["sudo", "apt-get", "install", "-yqq", package[1]], check=True, stdout=subprocess.DEVNULL)
     must(own_python(rouge, "import faces, tagger, cv2; faces.FaceReader('cpu'); print('cv2', cv2.__version__)"), "every library loads")
     must(own_python(rouge, "import model_reader as m; m.borrow_rouge_code()"), "the reader finds Rouge's engine")
     with open(os.path.join(rouge.library, "looks", "python.txt"), "w") as f:
