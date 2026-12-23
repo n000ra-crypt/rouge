@@ -15,7 +15,7 @@ Click the file for your computer to download it:
 | Your computer | Download | How to install it |
 | --- | --- | --- |
 | Windows with an NVIDIA graphics card (picture search included) | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
-| Windows without an NVIDIA card, or if you don't want picture search | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
+| Windows without an NVIDIA card, or if you don't want precise picture search | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
 | Any Mac (picture search needs Apple's own chip) | [**Rouge-Deluxe.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.dmg) | [Mac steps](#mac) |
 | Linux, any graphics card (picture search needs NVIDIA) | [**Rouge-Deluxe.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.AppImage) | [Linux steps](#linux) |
 
