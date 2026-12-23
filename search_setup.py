@@ -260,11 +260,11 @@ def try_linux_parts(job):
             note(line)
             last = last[-30:] + [line]
     except Failed:
-        missing = re.search(r"(lib[\w.+-]+?\.so[.\d]*): cannot open", "".join(last))
+        missing = re.findall(r"(lib[\w.+-]+?\.so[.\d]*): cannot open", "".join(last))      # the last one ended it; others may be warnings
         if not missing:
             raise
-        package = {"libGL.so.1": "libgl1", "libEGL.so.1": "libegl1", "libGLESv2.so.2": "libgles2"}.get(missing[1])
-        raise Problem(f"Everything is downloaded, but this Linux doesn't have {missing[1]}, which picture search needs. Install it"
+        package = {"libGL.so.1": "libgl1", "libEGL.so.1": "libegl1", "libGLESv2.so.2": "libgles2"}.get(missing[-1])
+        raise Problem(f"Everything is downloaded, but this Linux doesn't have {missing[-1]}, which picture search needs. Install it"
                       + (f" (on Ubuntu, Debian and Mint the package is called {package})" if package else "") + ", then start this again.") from None
 
 
