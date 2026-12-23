@@ -43,7 +43,7 @@ from PIL import Image, ImageOps
 import name_finder
 import search_words
 
-VERSION = "1.3.0"                   # the exe, the installer and the Mac app take theirs from here
+VERSION = "1.2.0"                   # the exe, the installer and the Mac app take theirs from here
 RELEASES = "https://github.com/n000ra-crypt/rouge/releases/latest"
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
