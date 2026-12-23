@@ -10,55 +10,65 @@ screenshots belong to their owners and are only there to show the app.
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/n000ra-crypt/rouge/releases/latest). Rouge's page opens in
-your browser. The library starts empty and fills up by itself, newest sets first.
+Click the file for your computer to download it:
+
+| Your computer | Download | How to install it |
+| --- | --- | --- |
+| Windows, with picture search | [**Rouge-Deluxe.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe) | [Windows steps](#windows) |
+| Windows, just the program | [**Rouge.exe**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe) | [Windows steps](#windows) |
+| Mac | [**Rouge.dmg**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.dmg) | [Mac steps](#mac) |
+| Linux | [**Rouge.AppImage**](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.AppImage) | [Linux steps](#linux) |
+
+These links always give you the [newest version](https://github.com/n000ra-crypt/rouge/releases/latest). Once Rouge runs, its page
+opens in your browser. The library starts empty and fills up by itself, newest sets first.
 
 ### Windows
 
-- **`Rouge-Deluxe.exe`**: Rouge with picture search, as an installer. Picture search runs entirely on your own PC, so Setup fetches
+- **[Rouge-Deluxe.exe](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge-Deluxe.exe)**: Rouge with picture search, as an installer. Picture search runs entirely on your own PC, so Setup fetches
   its models once, a download about the size of a PC game (7.5 GB; have 14 GB free, library included). You can finish that part
-  later. It needs an NVIDIA graphics card.
-- **`Rouge.exe`**: just the program, without picture search. Put it in a folder of its own and double-click it.
+  later. It needs an NVIDIA graphics card with an up-to-date [NVIDIA driver](https://www.nvidia.com/en-us/drivers/).
+- **[Rouge.exe](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.exe)**: just the program, without picture search. Put it in a folder of its own and double-click it.
 
-Rouge's icon appears by the clock: click it to open the page again or to close Rouge. The library is kept in Rouge's folder. For
+Rouge's icon appears by the clock: click it to open [Rouge's page](http://localhost:8642) again or to close Rouge. The library is kept in Rouge's folder. For
 picture search, choose "Read new pictures" in the Start menu once Rouge has found some sets, and again now and then.
 Neither file is signed, so Windows may warn about them.
 
 ### Mac
 
-**`Rouge.dmg`**, for every Mac with macOS 11 or newer, Apple and Intel. Open it, drag Rouge onto Applications and open it there.
+**[Rouge.dmg](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.dmg)**, for every Mac with macOS 11 or newer, Apple and Intel
+([which macOS do I have?](https://support.apple.com/en-us/109033)). Open it, drag Rouge onto Applications and open it there.
 
 Rouge isn't registered with Apple, so the first time your Mac says it can't be opened. Close that message, open System Settings,
-choose Privacy & Security, scroll down to the line about Rouge and click "Open Anyway". Each new version needs this once.
+choose Privacy & Security, scroll down to the line about Rouge and click "Open Anyway" ([Apple's own explanation](https://support.apple.com/en-us/102445)). Each new version needs this once.
 
-Rouge's icon appears in the menu bar at the top and in the Dock. Click the one in the menu bar to open the page again or to close
-Rouge. The library is kept in `Library/Application Support/Rouge` in your home folder.
+Rouge's icon appears in the menu bar at the top and in the Dock. Click the one in the menu bar to open
+[Rouge's page](http://localhost:8642) again or to close Rouge. The library is kept in `Library/Application Support/Rouge` in your home folder.
 
-On a Mac with Apple's own chip (M1 or newer) and macOS 14 or newer you can add picture search: at the bottom of the home page, under
+On a Mac with Apple's own chip (M1 or newer, [is mine one?](https://support.apple.com/en-us/116943)) and macOS 14 or newer you can add picture search: at the bottom of the home page, under
 "Search by look", click "Set it up". Rouge fetches it once (about 5 GB; have 12 GB free) and shows how far it is. Then click
 "Read new pictures" there, and again now and then. It all runs on your own Mac.
 
 ### Linux
 
-**`Rouge.AppImage`**, for 64-bit Intel and AMD PCs with Ubuntu 22.04, Debian 12 or anything newer. Right-click it, open Properties,
-allow it to run as a program, then double-click it.
+**[Rouge.AppImage](https://github.com/n000ra-crypt/rouge/releases/latest/download/Rouge.AppImage)**, for 64-bit Intel and AMD PCs with Ubuntu 22.04, Debian 12 or anything newer. Right-click it, open Properties,
+allow it to run as a program, then double-click it ([more about AppImage files](https://docs.appimage.org/introduction/quickstart.html)).
 
-Rouge's icon appears in the panel. On desktops without a place for such icons, "Close Rouge" is at the bottom of the home page
+Rouge's icon appears in the panel: click it to open [Rouge's page](http://localhost:8642) again or to close Rouge. On desktops without a place for such icons, "Close Rouge" is at the bottom of the home page
 instead. The library is kept in `.local/share/Rouge` in your home folder.
 
-With an NVIDIA graphics card you can add picture search: at the bottom of the home page, under "Search by look", click "Set it up".
+With an NVIDIA graphics card and [its driver](https://www.nvidia.com/en-us/drivers/) you can add picture search: at the bottom of the home page, under "Search by look", click "Set it up".
 Rouge fetches it once (about 8 GB; have 20 GB free) and shows how far it is. Then click "Read new pictures" there, and again now and then.
 It all runs on your own PC.
 
 ### New versions
 
 Once a day Rouge asks GitHub for the number of the newest version. When there is a newer one, the page and the icon's menu say so,
-with a link; nothing is installed by itself. To update, close Rouge, then run the new installer over the old one, or replace
-`Rouge.exe`, the app or the AppImage: the library stays.
+with a link; nothing is installed by itself. To update, close Rouge, [download the new file](#install),
+then run the new installer over the old one, or replace `Rouge.exe`, the app or the AppImage: the library stays.
 
 ### From the code
 
-With Python 3.14, on any of the three:
+With [Python 3.14](https://www.python.org/downloads/), on any of the three:
 
     pip install -r requirements.txt
     python viper_app.py
