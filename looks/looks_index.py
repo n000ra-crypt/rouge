@@ -224,8 +224,9 @@ def main():
         return
 
     proc = AutoProcessor.from_pretrained(MODEL_DIR, backend="torchvision")   # the faster picture resizer
-    model = AutoModel.from_pretrained(MODEL_DIR, dtype=torch.float16).to(D.CARD).eval()
+    model = AutoModel.from_pretrained(MODEL_DIR, dtype=torch.float16)
     model.text_model = None           # only the picture side is needed here
+    model = model.to(D.CARD, getattr(torch, D.KIND)).eval()
     reader = None if a.no_faces else F.FaceReader()
 
     start, done_sets, done_pics, bad_rounds = time.time(), 0, 0, 0
@@ -277,7 +278,7 @@ def main():
         with torch.no_grad():
             for k in range(0, len(new), BATCH):
                 part = new[k:k + BATCH]
-                inp = proc(images=[im for _, _, im in part], return_tensors="pt").to(D.CARD, torch.float16)
+                inp = proc(images=[im for _, _, im in part], return_tensors="pt").to(D.CARD, getattr(torch, D.KIND))
                 v = model.get_image_features(**inp)
                 v = getattr(v, "pooler_output", v)          # transformers 5 wraps the numbers
                 v = (v / v.norm(dim=-1, keepdim=True)).cpu().numpy().astype("float16")

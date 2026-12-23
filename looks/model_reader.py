@@ -89,7 +89,7 @@ class Reader:
     limited = False
 
     def __init__(self):
-        if not Reader.limited:            # once: it is loaded again after every pause
+        if not Reader.limited and D.CARD != "cpu":            # once: it is loaded again after every pause
             limit_processor()
             Reader.limited = True
         import torch
@@ -99,8 +99,9 @@ class Reader:
         self.torch, self.F, self.T = torch, F, T
         md = os.path.join(HERE, "model", "siglip2-large-patch16-384")
         self.proc = AutoProcessor.from_pretrained(md, backend="torchvision")
-        self.model = AutoModel.from_pretrained(md, dtype=torch.float16).to(D.CARD).eval()
+        self.model = AutoModel.from_pretrained(md, dtype=torch.float16)
         self.model.text_model = None
+        self.model = self.model.to(D.CARD, getattr(torch, D.KIND)).eval()
         self.tagger = T.Tagger()
         self.pool, self.side = ThreadPoolExecutor(FACE_READERS), ThreadPoolExecutor(1)
         self.faces = [F.FaceReader() for _ in range(FACE_READERS)]
@@ -124,7 +125,7 @@ class Reader:
             for j in range(0, len(images), 16):
                 inp = self.proc(images=images[j:j + 16], return_tensors="pt")
                 with D.TURN:
-                    v = self.model.get_image_features(**inp.to(D.CARD, self.torch.float16))
+                    v = self.model.get_image_features(**inp.to(D.CARD, getattr(self.torch, D.KIND)))
                     v = getattr(v, "pooler_output", v)
                     out += [x.tobytes() for x in (v / v.norm(dim=-1, keepdim=True)).cpu().numpy().astype("float16")]
         return out

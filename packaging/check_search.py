@@ -46,30 +46,26 @@ class Pictures(BaseHTTPRequestHandler):
 
 # every model once on the card and once on the processor: do they say the same?
 SAME_ANSWERS = """
-import deep_store as D, faces as F, tagger as T, torch, numpy as np, os, platform, time
+import card_check as K, deep_store as D, faces as F, torch, platform, time
 from PIL import Image
-from transformers import AutoModel, AutoProcessor
 ims = [Image.open(r'%s/' + f).convert('RGB') for f in ('astronaut.png', 'chelsea.png', 'coffee.png')]
-folder = os.path.join('model', 'siglip2-large-patch16-384')
-proc = AutoProcessor.from_pretrained(folder, backend='torchvision')
-def looks(device, kind):
-    m = AutoModel.from_pretrained(folder, dtype=kind).to(device).eval()
-    m.text_model = None
-    with torch.no_grad():
-        v = m.get_image_features(**proc(images=ims, return_tensors='pt').to(device, kind))
-    v = getattr(v, 'pooler_output', v).float().cpu()
-    return v / v.norm(dim=-1, keepdim=True)
-print(platform.platform(), '| torch', torch.__version__, '|', D.CARD)
-a, b = looks('cpu', torch.bfloat16), looks(D.CARD, torch.float16)
-alike = (a * b).sum(1).min().item()
-print('fingerprints: %%.4f alike' %% alike)
-a, b = T.Tagger('cpu').probs(ims), T.Tagger().probs(ims)
-off = float(np.abs(a - b).max())
-print('tags: at most %%.3f apart' %% off)
+print(platform.platform(), '| torch', torch.__version__, '|', D.CARD, D.KIND)
+want = K.answers(ims, 'cpu', 'float32')
+how = K.apart(want, K.answers(ims, D.CARD, D.KIND))
+print('fingerprints %%.4f alike, tags %%.3f apart' %% how)
 a, b = F.FaceReader('cpu')._boxes(ims), F.FaceReader()._boxes(ims)
 print('faces on the processor', [[[round(v) for v in x] for x in p] for p in a], 'on the card', [[[round(v) for v in x] for x in p] for p in b])
 boxes = [len(p) for p in a] == [len(p) for p in b] and all(abs(u - v) < 6 for p, q in zip(a, b) for x, y in zip(p, q) for u, v in zip(x, y))
-assert alike > .99 and off < .1 and boxes
+if D.CARD != 'cuda':                    # to learn which ways work on this Mac, and how fast they are
+    from timm.layers import set_fused_attn
+    for card, kind, way in [(c, k, w) for c, k in (('mps', 'float16'), ('mps', 'bfloat16'), ('mps', 'float32'), ('cpu', 'float32')) for w in ('sdpa', 'eager')]:
+        set_fused_attn(way == 'sdpa')
+        try:
+            began = time.time(); got = K.answers(ims, card, kind, attn_implementation=way)
+            print('   ', card, kind, way, '%%.4f alike, %%.3f apart, %%.0f s' %% (*K.apart(want, got), time.time() - began), flush=True)
+        except Exception as e:
+            print('   ', card, kind, way, type(e).__name__, str(e)[:150], flush=True)
+assert K.right(*how) and boxes
 """
 # the other reader, which reads every picture of a person's sets with several models and threads at once
 WHOLE_SETS = """
@@ -77,8 +73,8 @@ import model_reader as m, tagger as T, deep_store as D, numpy as np, time
 from PIL import Image
 m.borrow_rouge_code()
 r = m.Reader()
-print('expressions run on', r.faces[0].emo.get_providers()[0], '| the rest on', D.CARD)
-ims = [Image.open(r'%s/' + f).convert('RGB') for f in ('astronaut.png', 'chelsea.png', 'coffee.png')] * 16
+print('expressions run on', r.faces[0].emo.get_providers()[0], '| the rest on', D.CARD, D.KIND)
+ims = [Image.open(r'%s/' + f).convert('RGB') for f in ('astronaut.png', 'chelsea.png', 'coffee.png')] * (16 if D.CARD == 'cuda' else 4)
 r.read(ims[:3]); began = time.time(); got = r.read(ims)
 print(f'{len(ims) / (time.time() - began):.1f} pictures a second')
 vecs = np.stack([np.frombuffer(v, 'float16') for v, _, _ in got]).astype('float32')

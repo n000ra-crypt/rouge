@@ -14,7 +14,7 @@ not_here = (['tray_mac', 'tray_linux', 'certifi', 'dbus_fast'] if WINDOWS else
             ['tray', 'tkinter', *(['tray_linux', 'dbus_fast'] if MAC else ['tray_mac'])])
 # picture search on a Mac and on Linux: its programs run with another Python, so they go along as files (search_setup.py puts them in their place)
 looks = [] if WINDOWS else [
-    *((f'looks/{name}', 'looks') for name in ('deep_store.py', 'faces.py', 'looks_index.py', 'looks_server.py', 'model_reader.py',
+    *((f'looks/{name}', 'looks') for name in ('card_check.py', 'deep_store.py', 'faces.py', 'looks_index.py', 'looks_server.py', 'model_reader.py',
                                              'picture_net.py', 'tagger.py', 'requirements.txt')),
     *((name, 'looks/reader_engine') for name in ('viper_app.py', 'name_finder.py', 'search_words.py', 'real_words.txt.gz'))]
 a = Analysis(

@@ -258,6 +258,10 @@ def get_python(job):
 
 def try_parts(job):
     """Load everything once. On Linux the libraries need a few files every desktop normally has: say which one is missing."""
+    if MAC:
+        job.say("Trying out what this Mac's chip does best. This can take a few minutes...", 1)
+        for line in lines_of(job, OWN_PYTHON, "card_check.py"):
+            note(line)
     job.say("Trying everything out...", 1)
     last = []
     try:

@@ -31,3 +31,4 @@ Rouge starts the helper by itself and stops it when you close Rouge.
 | `model_reader.py`, `deep_store.py`, `picture_net.py` | Read every picture of a person's sets when a search needs them |
 | `faces.py` | Finds faces and reads their expression. It doesn't recognise people |
 | `tagger.py` | Clothing, colours, hair, setting |
+| `card_check.py` | On a Mac: finds the fastest way its chip gives the right answers |
