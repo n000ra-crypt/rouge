@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -238,6 +239,22 @@ async def linux_icon(rouge):
     bus.disconnect()
 
 
+def picture_search(rouge):
+    """Only the way there: check_search.py does the real thing, which is 8 GB and needs the card."""
+    def search(what=""):
+        return json.load(urllib.request.urlopen(urllib.request.Request(URL + "/api/picture_search/" + what, headers={"X-Rouge": "1"}), timeout=30))
+    must(search()["can"] and not search()["ready"], "with a card that can, the page offers picture search")
+    ask("/api/picture_search/get", 403, **{"X-Rouge": "0"})
+    ask("/api/picture_search/get", 401, Host=f"192.168.1.2:{PORT}")
+    must(not search()["doing"], "and nobody else can start it")
+    search("get")
+    must(until(lambda: search()["text"].startswith("Getting Python") or search()["result"], 20), "setting it up starts")
+    must(all(os.path.exists(os.path.join(rouge.library, "looks", f)) for f in ("looks_server.py", "requirements.txt", "reader_engine/viper_app.py")),
+         "its programs are in their place")
+    s = search("stop")
+    must(not s["doing"] and s["result"] and not s["ready"], f"and it can be stopped ({s['result'] and s['result'][1]})")
+
+
 def linux_without_icon(rouge):
     print("A desktop without a place for icons")
     tools, note = os.path.join(rouge.home, "tools"), os.path.join(rouge.home, "opened.txt")
@@ -245,10 +262,12 @@ def linux_without_icon(rouge):
     with open(os.path.join(tools, "xdg-open"), "w") as f:      # stands in for the browser
         f.write(f'#!/bin/sh\necho "$1 [$LD_LIBRARY_PATH]" > "{note}"\n')
     os.chmod(f.name, 0o755)
+    shutil.copy(f.name, os.path.join(tools, "nvidia-smi"))      # and for the card's driver
     rouge.start(PATH=tools + os.pathsep + os.environ["PATH"], DISPLAY=os.environ.get("DISPLAY") or ":99")
     must(until(lambda: os.path.exists(note) and open(note).read().strip(), 20), "it opens the page")
     must(open(note).read().strip() == f"{URL} [{os.environ.get('LD_LIBRARY_PATH', '')}]", "and the browser gets its own libraries, not Rouge's")
     must(json.loads(ask("/api/status"))["no_icon"], "the page offers what the icon can't")
+    picture_search(rouge)
     ask("/api/quit", 403, **{"X-Rouge": "0"})
     ask("/api/quit", 401, Host=f"192.168.1.2:{PORT}")
     ask("/api/quit")
@@ -265,6 +284,11 @@ def main():
         rouge.stop()
         one_set(rouge)
         if MAC:
+            print("Picture search")
+            if platform.machine() == "arm64" and int(platform.mac_ver()[0].split(".")[0]) >= 14:
+                picture_search(rouge)
+            else:
+                must(not json.loads(ask("/api/picture_search"))["can"], "this Mac isn't offered what it can't do")
             mac_closing(rouge, sys.argv[2] if len(sys.argv) > 2 else "")
         elif WINDOWS:
             rouge.stop()

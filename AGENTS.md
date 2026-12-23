@@ -32,7 +32,14 @@ Rouge is one program: `Rouge.exe`, `Rouge.app` (Mac) and `Rouge.AppImage` (Linux
 
 ## Windows, Mac and Linux (2026-12-22)
 - `WINDOWS` / `MAC` in `viper_app.py` say where it runs. What differs: `own_folder()` (where the library lives), the icon (`tray.py`,
-  `tray_mac.py`, `tray_linux.py`; menu and state are shared in `tray_state.py`), picture search (Windows only: `search_setup.py`).
+  `tray_mac.py`, `tray_linux.py`; menu and state are shared in `tray_state.py`), picture search (`search_setup.py`).
+- Picture search on a Mac (Apple's chip, macOS 14+) and on Linux: the app carries the programs in `looks/` and the engine files they borrow as plain files (`Rouge.spec`), and
+  copies them to the library folder, where they run with a Python of their own. The home page has the button and the bar
+  (`/api/picture_search/get|read|stop`, only from the PC itself), shown only where it can work. `looks/python.txt` = it is complete.
+- `CARD` in `looks/deep_store.py` is what the models run on (`cuda` or `mps`). Apple's takes one model at a time: use it inside `with D.TURN:`.
+  It also gets some sums wrong without any error (12-23: every picture got the same fingerprint), so `card_check.py` compares it with the
+  processor during the setup and writes what to use into `looks/card.txt`.
+- `packaging/check_search.py` tries all of it with three public pictures: on Google Colab for Linux (`linux_card.ipynb`), on Codemagic for the Mac.
 - Opening the Mac app a second time starts nothing: the Mac tells the running one (`applicationShouldHandleReopen`), which opens the page.
 - Some Linux desktops show no icons. Then `/api/status` says `no_icon` and the home page offers "Close Rouge" (`/api/quit`).
 - `packaging/check_build.py` must pass on all three before a release (`.github/workflows/build.yml` runs it). It sets `ROUGE_NO_FEED`,

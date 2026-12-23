@@ -83,6 +83,11 @@
   #update .btn { height: 46px; padding: 0 22px; margin-right: 18px; text-decoration: none; }
   #update .txt { cursor: pointer; color: var(--dim); }
   #update .txt:hover { color: var(--text); }
+  #by-look p { max-width: 660px; margin-bottom: 30px; color: var(--dim); font-weight: 300; font-size: 18px; line-height: 1.55; }
+  #by-look .track { position: relative; overflow: hidden; max-width: 660px; height: 6px; margin-bottom: 30px; background: var(--line2); }
+  #by-look .track i { position: absolute; inset: 0 auto 0 0; background: var(--red); transition: width .4s; }
+  #by-look .track.moving i { width: 25%; transition: none; animation: along 1.8s linear infinite; }
+  @keyframes along { from { left: -25%; } to { left: 100%; } }
   .no-icon:not([hidden]) { display: flex; gap: 40px; }
   .btn.line:hover { border-color: var(--text); }
   .btn.line.on { background: var(--red); border-color: var(--red); color: #fff; }
@@ -613,6 +618,13 @@
         <div class="sec-head"><span class="cap no">05</span><h2>Browse <b>by word</b></h2></div>
         <div class="words" id="kw-wall"></div>
         <div class="asked" id="kw-searches" hidden></div>
+      </div>
+
+      <div class="sec" id="by-look" hidden>
+        <div class="sec-head"><span class="cap no"></span><h2>Search <b>by look</b></h2></div>
+        <p id="by-look-text" aria-live="polite"></p>
+        <div class="track" id="by-look-bar" hidden><i></i></div>
+        <button class="btn red" id="by-look-go"></button>
       </div>
 
       <div class="sec no-icon" id="no-icon" hidden><a class="txt" href="/password">Password for other devices</a><button class="txt" onclick="closeRouge()">Close Rouge</button></div>
@@ -1193,6 +1205,27 @@ function showUpdate(s) {
 function hideUpdate() { kept.set("update-seen", $("update").dataset.no); $("update").hidden = true; }
 // Some Linux desktops have no place for Rouge's icon: then the page offers what its menu does.
 function showClose(s) { $("no-icon").hidden = !s.no_icon || !["localhost", "127.0.0.1"].includes(location.hostname); }
+// Mac and Linux: picture search is set up and fed here (on Windows the installer and the Start menu do it). Only where it can work.
+let lookTimer = 0;
+async function showByLook(what = "") {
+  clearTimeout(lookTimer);
+  if (!["localhost", "127.0.0.1"].includes(location.hostname)) return;
+  const s = await quiet("/api/picture_search/" + what);
+  clearTimeout(lookTimer);
+  if (!s) { if (!$("by-look").hidden) lookTimer = setTimeout(showByLook, 4000); return; }
+  $("by-look").hidden = !s.can && !s.ready;
+  $("by-look").querySelector(".no").textContent = $("kw-sec").hidden ? "05" : "06";
+  const next = s.ready ? "read" : "get", go = $("by-look-go"), bar = $("by-look-bar");
+  $("by-look-text").textContent = s.doing ? s.text : s.result ? s.result[1] : s.ready
+    ? "Rouge can find what is in the pictures. Let it read the new ones now and then. The first time can take hours: keep Rouge open, and stop whenever you like. It carries on from there."
+    : `Type “red dress” or “smiling” and Rouge finds it in the pictures themselves. Everything happens on this computer, with ${s.with}. To set it up, Rouge fetches about ${s.gb} GB once. It needs ${s.room} GB of free space.`;
+  bar.hidden = !s.doing;
+  bar.classList.toggle("moving", s.share === null);
+  bar.firstElementChild.style.width = s.share === null ? "" : 100 * s.share + "%";
+  go.textContent = s.doing ? "Stop" : next === "read" ? "Read new pictures" : s.result ? "Carry on" : "Set it up";
+  go.onclick = () => { go.disabled = true; showByLook(s.doing ? "stop" : next).finally(() => { go.disabled = false; }); };
+  if (s.doing) lookTimer = setTimeout(showByLook, 1000);
+}
 async function closeRouge() {
   const d = await quiet("/api/quit");
   if (d && d.ok) document.body.innerHTML = `<main class="wrap page"><div class="list-head"><h1>Rouge is <b>closed</b></h1></div><p>You can close this tab. Open Rouge again to come back.</p></main>`;
@@ -1221,6 +1254,7 @@ async function loadHome() {
   all(".row-scroll").forEach(rowOf);
   allStudios = await quiet("/api/studios", []);
   renderAllStudios();
+  showByLook();
 }
 
 /* search ------------------------------------------------------------------------- */

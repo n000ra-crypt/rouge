@@ -4,7 +4,9 @@ looks.db knows the ~4 preview pictures of every set. deep.db knows EVERY picture
 belong to a model somebody searched for together with a look. The Looks helper queues those sets
 (table todo) and starts model_reader.py, which reads them; next time the answer is instant.
 """
+import contextlib
 import ctypes
+import gc
 import json
 import os
 import socket
@@ -16,12 +18,42 @@ import urllib.request
 
 WINDOWS = sys.platform == "win32"
 HERE = os.path.dirname(os.path.abspath(__file__))
+CARD_FILE = os.path.join(HERE, "card.txt")
+
+
+def _card():
+    """What the models run on and how exactly they calculate, as PyTorch calls it. On a Mac card_check.py finds out what works."""
+    if sys.platform != "darwin":
+        return "cuda", "float16"
+    try:
+        with open(CARD_FILE, encoding="utf-8") as f:
+            card, kind = f.read().split()
+        return card, kind
+    except (OSError, ValueError):
+        return "mps", "float32"
+
+
+CARD, KIND = _card()
+TURN = threading.Lock() if CARD == "mps" else contextlib.nullcontext()      # Apple's doesn't take models from several threads at once
 DEEP_DB = os.environ.get("ROUGE_DEEP_DB") or os.path.join(HERE, "deep.db")
 RETRY_AFTER = 6 * 3600          # a set that wouldn't load is tried again after this long
 COMFY = os.environ.get("ROUGE_COMFY") or "http://127.0.0.1:8188"      # ComfyUI shares the graphics card
 
 
 _comfy_gone = 0.0               # when ComfyUI was last found closed
+
+
+def has_card():
+    import torch
+    return CARD == "cpu" or (torch.backends.mps if CARD == "mps" else torch.cuda).is_available()
+
+
+def free_card():
+    """Give the card's memory back that nothing uses any more."""
+    import torch
+    gc.collect()
+    if CARD != "cpu":
+        getattr(torch, CARD).empty_cache()
 
 
 def close_with_parent(note):

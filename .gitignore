@@ -35,6 +35,7 @@
 /looks/*
 !/looks/README.md
 !/looks/requirements.txt
+!/looks/card_check.py
 !/looks/deep_store.py
 !/looks/faces.py
 !/looks/looks_index.py

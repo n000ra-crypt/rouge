@@ -4,7 +4,7 @@
 Keeps its own SQLite/FTS5 index from the forum's gallery feed on viper.click, watches for new threads in the
 background, shows sets as galleries and passes pictures through a disk cache.
 
-Usage:  python viper_app.py [port] [--background]     (default port 8642; search_setup.py has two more)
+Usage:  python viper_app.py [port] [--background]     (default port 8642; on Windows search_setup.py has two more)
 Importing this file starts nothing: the picture-search programs borrow its feed and picture-host code.
 """
 import ctypes
@@ -53,9 +53,12 @@ RUN_ID = str(int(time.time())).encode()         # which start of Rouge this is: 
 WINDOWS, MAC, BUILT = sys.platform == "win32", sys.platform == "darwin", getattr(sys, "frozen", False)     # BUILT: the exe or the app
 NO_FEED = bool(os.environ.get("ROUGE_NO_FEED"))         # check_build.py: no crawling, and no way out to the forum or the picture sites
 if NO_FEED:
+    _MAY = tuple(os.environ.get("ROUGE_TEST_HOSTS", "").split())       # check_search.py: where picture search is fetched from
+
     def _stay_here(address, *args, _connect=socket.create_connection, **kw):
         """In the place of socket.create_connection, which every request goes through."""
-        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname):
+        if address[0] not in ("127.0.0.1", "localhost", urlsplit(os.environ.get("ROUGE_UPDATES", "")).hostname) and \
+                not any(f".{address[0]}".endswith("." + name) for name in _MAY):
             raise OSError(f"ROUGE_NO_FEED: {address[0]} is not asked")
         return _connect(address, *args, **kw)
     socket.create_connection = _stay_here
@@ -2232,6 +2235,20 @@ def api_quit(_arg, _rest):
     return {"ok": True}
 
 
+SEARCH_SETUP = None                 # Mac and Linux: search_setup.py, which works for the page there. On Windows it is a program of its own
+
+
+def api_picture_search(_arg, what):
+    """Setting up picture search on the page: how far it is, after starting or ending something (what: get, read, stop or nothing)."""
+    if not SEARCH_SETUP:
+        return {"can": False}
+    if what in ("get", "read"):
+        SEARCH_SETUP.begin(what, BUILT and sys._MEIPASS, lambda: (HELPER.stop(), HELPER.start()))      # it sees what is new when it starts
+    elif what == "stop":
+        SEARCH_SETUP.stop()
+    return SEARCH_SETUP.now()
+
+
 def api_status(_arg, _rest):
     """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does.
     `restore`: "Restore favourites" can be double-clicked here."""
@@ -2251,10 +2268,11 @@ API = {"search": api_search, "add": api_add, "thread": api_thread, "picture": ap
        "kwclick": lambda a, r: done(DB.kw_click, a("w")), "logsearch": lambda a, r: done(DB.log_query, a("q")),
        "history_clear": lambda a, r: done(DB.clear, "history"), "favs_clear": lambda a, r: done(DB.clear, "favs"),
        "img_favs_clear": lambda a, r: done(DB.clear, "img_favs"), "fav_toggle": lambda a, r: {"fav": DB.toggle("favs", int(r))},
-       "quit": api_quit, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
+       "quit": api_quit, "picture_search": api_picture_search, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
 # These change something. Only Rouge's own page may use them: it sends the X-Rouge header, which a browser never lets
 # another website add. Without this, any site open in the same browser could quietly empty the favourites.
-CHANGES = {"history_clear", "favs_clear", "img_favs_clear", "fav_toggle", "img_fav_toggle", "kwclick", "logsearch", "add", "quit"}
+CHANGES = {"history_clear", "favs_clear", "img_favs_clear", "fav_toggle", "img_fav_toggle", "kwclick", "logsearch", "add", "quit",
+           "picture_search"}
 _HUNG_UP = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)      # the browser closed the page meanwhile
 
 
@@ -2413,7 +2431,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "not allowed: refresh the page"}, 403)
         elif not self._on_this_pc() and not self._signed_in():
             self._knock(path)
-        elif name == "quit" and not self._on_this_pc():
+        elif name in ("quit", "picture_search") and not self._on_this_pc():
             self._json({"error": "only on the computer Rouge runs on"}, 403)
         elif path == "/password" and self._on_this_pc():
             self._choose_password()
@@ -2464,7 +2482,9 @@ class Helper:
 
     @classmethod
     def here(cls):
-        return os.path.exists(os.path.join(cls.folder, "looks_server.py"))
+        """Its files are there. On a Mac and on Linux they come first
+        and the rest is fetched after them, so there python.txt says it is complete."""
+        return os.path.exists(os.path.join(cls.folder, "looks_server.py" if WINDOWS else "python.txt"))
 
     def start(self):
         """With the Python named in looks/python.txt, else the normal one."""
@@ -2475,7 +2495,8 @@ class Helper:
         self.program = subprocess.Popen([named or ("pythonw.exe" if WINDOWS else "python3"), "-I", script, "--with-rouge"],
                                         cwd=self.folder, close_fds=True,
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                        creationflags=0x08000000 if WINDOWS else 0)       # no window
+                                        creationflags=0x08000000 if WINDOWS else 0,       # no window
+                                        env=SEARCH_SETUP.surroundings() if SEARCH_SETUP else None)
 
     def ready(self):
         """It has loaded, or it isn't part of this copy of Rouge."""
@@ -2487,6 +2508,10 @@ class Helper:
         if self.program:
             self.program.terminate()
             attempt(self.program.wait, 5)       # its port is free again before Rouge can be opened anew
+            self.program = None
+
+
+HELPER = Helper()
 
 
 def answers(port):
@@ -2515,18 +2540,22 @@ def upkeep():
 
 def main():
     """One program: the engine, the icon by the clock, and the page in the browser."""
-    global ICON
+    global ICON, SEARCH_SETUP
     if WINDOWS:                             # here, as the picture-search programs import this file without it
         import tray
     elif MAC:
         import tray_mac as tray
     else:
         import tray_linux as tray
+    if not WINDOWS:
+        import search_setup as SEARCH_SETUP
+        SEARCH_SETUP.use(HERE)
     ICON = tray
     if WINDOWS and ("--get-picture-search" in sys.argv or "--read-new-pictures" in sys.argv):    # a job of its own, with its own window
         import search_setup
+        search_setup.use(HERE)
         return search_setup.main(tray.first_copy, os.path.join(tray.ICON_DIR, "rouge.ico"))
-    url, helper = f"http://localhost:{PORT}", Helper()
+    url = f"http://localhost:{PORT}"
     show = (lambda: None) if BACKGROUND else (lambda: webbrowser.open(url))
     if BUILT and WINDOWS:                   # programs started from the exe look for their own DLLs, not in its unpack folder
         ctypes.windll.kernel32.SetDllDirectoryW(None)
@@ -2557,13 +2586,20 @@ def main():
             tray.warn(f"Rouge couldn't start.\n\n{e}")
             os._exit(1)
         in_background(upkeep)
-        attempt(helper.start)
+        if SEARCH_SETUP and SEARCH_SETUP.ready() and BUILT:     # this version's programs, if Rouge is newer than they are
+            attempt(SEARCH_SETUP.unpack, sys._MEIPASS)
+        attempt(HELPER.start)
         print(f"Rouge is running at {url}")
         show()
         srv.serve_forever()
 
+    def close():
+        if SEARCH_SETUP:
+            SEARCH_SETUP.stop()
+        HELPER.stop()
+
     in_background(start)
-    tray.run(url, lambda: (DB.count(), helper.ready(), UPDATE) if DB else (None, False, ""), RELEASES, helper.stop)
+    tray.run(url, lambda: (DB.count(), HELPER.ready(), UPDATE) if DB else (None, False, ""), RELEASES, close)
     os._exit(0)                             # the background jobs never end by themselves
 
 

@@ -4,7 +4,7 @@ workflows:
   mac:
     name: Rouge on an Apple-chip Mac
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 60
     environment:
       xcode: latest             # also decides which macOS it is
       vars:
@@ -41,6 +41,12 @@ workflows:
           . /tmp/python/bin/activate
           export ROUGE_UPDATES="https://raw.githubusercontent.com/n000ra-crypt/rouge/$(git rev-parse HEAD)/packaging/newer.json"
           python packaging/check_build.py /Applications/Rouge.app/Contents/MacOS/Rouge screen
+      - name: Does picture search work on Apple's chip? (fetches 5 GB)
+        script: |
+          set -e
+          . /tmp/python/bin/activate
+          df -h /; sysctl -n machdep.cpu.brand_string hw.memsize
+          python packaging/check_search.py /Applications/Rouge.app/Contents/MacOS/Rouge
     artifacts:
       - dist/Rouge.dmg
       - screen/*.png

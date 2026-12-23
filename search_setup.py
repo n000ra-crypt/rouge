@@ -5,25 +5,33 @@
 
 Each opens a small window. With --progress <file> there is no window: how far it is goes into that file, which the installer
 shows, and a file <file>.stop ends it. Every download is kept or carried on when it is started again.
+
+On a Mac and on Linux Rouge itself does both, and its page has the buttons and the progress bar (begin, now, stop).
 """
 import hashlib
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.request
 import zipfile
 
-HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
-LOOKS = os.path.join(HERE, "looks")
-OWN_PYTHON = os.path.join(LOOKS, "python", "python.exe")
-NO_WINDOW = 0x08000000
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
+HERE = LOOKS = DOWNLOADS = OWN_PYTHON = None        # Rouge's folder, the picture search's in it, and the Python that gets installed there: see use()
+NO_WINDOW = 0x08000000 if WINDOWS else 0
 PYTHON_ZIP = ("https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip", 10941233,
               "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0")
-TORCH = ("torch==2.11.0", "torchvision==0.26.0", "--index-url", "https://download.pytorch.org/whl/cu130")
+PYTHON_TAR = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-"
+PYTHON_LINUX = (PYTHON_TAR + "x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", 31647691,
+                "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7")
+PYTHON_MAC = (PYTHON_TAR + "aarch64-apple-darwin-install_only_stripped.tar.gz", 22986874,
+              "d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8")
+TORCH = ("torch==2.11.0", "torchvision==0.26.0", *(() if MAC else ("--index-url", "https://download.pytorch.org/whl/cu130")))
 SIGLIP = "https://huggingface.co/google/siglip2-large-patch16-384/resolve/1b426889ea62b5a72bf9839009a1b184bfc9c178/"
 TAGGER = "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/b25b82a03f7282e41aa2f257a52c7583b710bd1c/"
 # folder in looks/model, where from, {file: (bytes, SHA-256)}
@@ -53,9 +61,19 @@ MODELS = [
     }),
 ]
 # how much of the bar each part takes: its download in MB
-PYTHON_MB, TORCH_MB, LIBRARIES_MB = 15, 1925, 600
+PYTHON_MB, TORCH_MB, LIBRARIES_MB = (15, 1925, 600) if WINDOWS else (23, 105, 235) if MAC else (32, 2750, 520)   # Linux: NVIDIA's part comes along
+ROOM = 9e9 if WINDOWS else 12e9 if MAC else 20e9        # free space it asks for before it starts
 MODELS_MB = sum(size for _, _, files in MODELS for size, _ in files.values()) / 1e6
 ALL_MB = PYTHON_MB + TORCH_MB + LIBRARIES_MB + MODELS_MB
+DETAILS = f"The details are in {os.path.join('looks', 'setup.log')}."
+
+
+def use(here):
+    """Rouge's folder, where its library is too."""
+    global HERE, LOOKS, DOWNLOADS, OWN_PYTHON
+    HERE, LOOKS = here, os.path.join(here, "looks")
+    DOWNLOADS = os.path.join(LOOKS, "downloads")
+    OWN_PYTHON = os.path.join(LOOKS, "python", *(["python.exe"] if WINDOWS else ["bin", "python3"]))
 
 
 class Stopped(Exception):
@@ -71,7 +89,7 @@ class Failed(Problem):
 
     def __str__(self):
         return ("A part of picture search couldn't be installed. Check the internet connection and start this again. "
-                "The details are in looks\\setup.log.")
+                + DETAILS)
 
 
 class Job:
@@ -99,7 +117,7 @@ class Job:
                                   "The download was cut off. Check the internet connection and start this again: it carries on from here.")
         except Exception as e:  # noqa: BLE001
             note(f"{type(e).__name__}: {e}")
-            self.result = False, "Something went wrong. The details are in looks\\setup.log."
+            self.result = False, "Something went wrong. " + DETAILS
 
 
 def note(line):
@@ -145,11 +163,23 @@ def download(job, url, path, size, sha, progress):
     raise error or Problem(f"{os.path.basename(path)} arrived damaged several times. Please try again later.")
 
 
+def surroundings():
+    """What the programs started here find around them. Linux: the list of trusted sites, which every system keeps elsewhere, and
+    room for the downloads on the disk, as the usual place for them is often in memory."""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    if not WINDOWS:
+        trusted = os.path.join(LOOKS, "python", "lib", "python3.13", "site-packages", "certifi", "cacert.pem")
+        if os.path.exists(trusted):
+            env["SSL_CERT_FILE"] = trusted
+        if os.path.isdir(DOWNLOADS):
+            env.update(TMPDIR=DOWNLOADS, PIP_CACHE_DIR=os.path.join(DOWNLOADS, "kept"))
+    return env
+
+
 def lines_of(job, *cmd):
     """Run a program without a window; its output line by line. Ends it when the user stops. Raises Failed if it goes wrong."""
     p = subprocess.Popen(cmd, cwd=LOOKS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         encoding="utf-8", errors="replace", creationflags=NO_WINDOW,
-                         env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1"))
+                         encoding="utf-8", errors="replace", creationflags=NO_WINDOW, env=surroundings())
 
     def watch():
         while p.poll() is None:
@@ -190,31 +220,79 @@ def pip(job, what, before, mb, *args):
 
 
 # ---------------------------------------------------------------- the two jobs
+def has_card():
+    """A Mac with Apple's chip and macOS 14 or newer, or an NVIDIA graphics card with its driver, which brings nvidia-smi along."""
+    if MAC:
+        return platform.machine() == "arm64" and int(platform.mac_ver()[0].split(".")[0] or 0) >= 14
+    return os.path.exists(os.path.join(os.environ["SystemRoot"], "System32", "nvidia-smi.exe")) if WINDOWS else bool(shutil.which("nvidia-smi"))
+
+
+def get_python(job):
+    """A Python of its own, with pip."""
+    folder, pack = os.path.join(LOOKS, "python"), os.path.join(LOOKS, "python.zip" if WINDOWS else "python.tar.gz")
+    if not os.path.exists(OWN_PYTHON):
+        url, *check = PYTHON_ZIP if WINDOWS else PYTHON_MAC if MAC else PYTHON_LINUX
+        job.say("Getting Python...", 0)
+        download(job, url, pack, *check, lambda mb: job.say("Getting Python...", mb / ALL_MB))
+        if WINDOWS:
+            with zipfile.ZipFile(pack) as z:
+                z.extractall(folder)
+        else:                                           # it has a folder "python" in it, which only gets its place when it is complete
+            shutil.rmtree(folder + ".new", ignore_errors=True)
+            with tarfile.open(pack) as t:
+                t.extractall(folder + ".new", filter="data")
+            os.rename(os.path.join(folder + ".new", "python"), folder)
+            os.rmdir(folder + ".new")
+        os.remove(pack)
+    if not WINDOWS:                                     # that one has pip already
+        return
+    with open(os.path.join(folder, "python313._pth"), "w") as f:       # lets this Python use what is installed below
+        f.write("python313.zip\n.\nimport site\n")
+    if not os.path.exists(os.path.join(folder, "Lib", "site-packages", "pip")):
+        helper = os.path.join(folder, "get-pip.py")
+        with urllib.request.urlopen("https://bootstrap.pypa.io/get-pip.py", timeout=60) as r, open(helper, "wb") as f:
+            shutil.copyfileobj(r, f)
+        for line in lines_of(job, OWN_PYTHON, helper, "--no-warn-script-location"):
+            note(line)
+
+
+def try_parts(job):
+    """Load everything once. On Linux the libraries need a few files every desktop normally has: say which one is missing."""
+    if MAC:
+        job.say("Trying out what this Mac's chip does best. This can take a few minutes...", 1)
+        for line in lines_of(job, OWN_PYTHON, "card_check.py"):
+            note(line)
+    job.say("Trying everything out...", 1)
+    last = []
+    try:
+        for line in lines_of(job, OWN_PYTHON, "-c", "import sys; sys.path.insert(0, '.'); import faces, tagger; faces.FaceReader()"):
+            note(line)
+            last = last[-30:] + [line]
+    except Failed:
+        missing = re.findall(r"(lib[\w.+-]+?\.so[.\d]*): cannot open", "".join(last))      # the last one ended it; others may be warnings
+        if not missing:
+            raise
+        package = {"libGL.so.1": "libgl1", "libEGL.so.1": "libegl1", "libGLESv2.so.2": "libgles2"}.get(missing[-1])
+        raise Problem(f"Everything is downloaded, but this Linux doesn't have {missing[-1]}, which picture search needs. Install it"
+                      + (f" (on Ubuntu, Debian and Mint the package is called {package})" if package else "") + ", then start this again.") from None
+
+
 def get_picture_search(job):
-    if not os.path.exists(os.path.join(os.environ["SystemRoot"], "System32", "nvidia-smi.exe")):
-        raise Problem("Picture search needs an NVIDIA graphics card with its driver, and this PC doesn't seem to have one. "
+    if not has_card():
+        raise Problem("Picture search needs a Mac with Apple's chip and macOS 14 or newer. Rouge itself works without it." if MAC else
+                      "Picture search needs an NVIDIA graphics card with its driver, and this PC doesn't seem to have one. "
                       "Rouge itself works without it.")
     folder = os.path.dirname(OWN_PYTHON)
     if not os.path.exists(os.path.join(folder, "ready")):
-        if shutil.disk_usage(LOOKS).free < 9e9:
+        if shutil.disk_usage(LOOKS).free < ROOM and not os.path.exists(OWN_PYTHON):
             raise Problem("There isn't enough free space on this disk for picture search. Make some room and start this again.")
-        if not os.path.exists(OWN_PYTHON):
-            pack = os.path.join(LOOKS, "python.zip")
-            download(job, PYTHON_ZIP[0], pack, *PYTHON_ZIP[1:], lambda mb: job.say("Getting Python...", mb / ALL_MB))
-            with zipfile.ZipFile(pack) as z:
-                z.extractall(folder)
-            os.remove(pack)
-        with open(os.path.join(folder, "python313._pth"), "w") as f:       # lets this Python use what is installed below
-            f.write("python313.zip\n.\nimport site\n")
-        if not os.path.exists(os.path.join(folder, "Lib", "site-packages", "pip")):
-            helper = os.path.join(folder, "get-pip.py")
-            with urllib.request.urlopen("https://bootstrap.pypa.io/get-pip.py", timeout=60) as r, open(helper, "wb") as f:
-                shutil.copyfileobj(r, f)
-            for line in lines_of(job, OWN_PYTHON, helper, "--no-warn-script-location"):
-                note(line)
+        get_python(job)
+        if not WINDOWS:
+            os.makedirs(DOWNLOADS, exist_ok=True)
         pip(job, "PyTorch", PYTHON_MB, TORCH_MB, *TORCH)
         pip(job, "the other libraries", PYTHON_MB + TORCH_MB, LIBRARIES_MB, "-r", "requirements.txt")
         open(os.path.join(folder, "ready"), "w").close()
+        shutil.rmtree(DOWNLOADS, ignore_errors=True)
     before = done = PYTHON_MB + TORCH_MB + LIBRARIES_MB
     for name, base, files in MODELS:
         for file, (size, sha) in files.items():
@@ -223,14 +301,18 @@ def get_picture_search(job):
             done += size / 1e6
     job.say("Trying the graphics card...", 1)
     try:
-        for line in lines_of(job, OWN_PYTHON, "-c", "import torch, sys; sys.exit(not torch.cuda.is_available())"):
+        see = "torch.backends.mps.is_available()" if MAC else "torch.cuda.is_available()"
+        for line in lines_of(job, OWN_PYTHON, "-c", f"import torch, sys; sys.exit(not {see})"):
             note(line)
     except Failed:
-        raise Problem("Everything is downloaded, but the graphics card can't be used yet. Updating the NVIDIA driver usually helps; "
-                      "then start this again.") from None
+        raise Problem(f"Everything is downloaded, but the graphics card can't be used yet. Updating {'macOS' if MAC else 'the NVIDIA driver'} "
+                      "usually helps; then start this again.") from None
+    if not WINDOWS:
+        try_parts(job)
     with open(os.path.join(LOOKS, "python.txt"), "w", encoding="utf-8") as f:
-        f.write(os.path.join(folder, "pythonw.exe"))
-    return "Picture search is ready. If Rouge is open, close it and open it again."
+        f.write(os.path.join(folder, "pythonw.exe") if WINDOWS else OWN_PYTHON)
+    return ("Picture search is ready. If Rouge is open, close it and open it again." if WINDOWS else
+            "Picture search is ready. Now let it read your pictures once.")
 
 
 def read_new_pictures(job):
@@ -247,16 +329,73 @@ def read_new_pictures(job):
             if got:
                 done, total = (int(n.replace(",", "")) for n in got.groups()[:2])
                 minutes = float(got[3]) * 60
-                left = f"about {minutes / 60:.0f} hours left" if minutes > 90 else f"about {max(1, minutes):.0f} minutes left"
+                left = (f"about {minutes / 60:.0f} hours left" if minutes > 90 else f"about {minutes:.0f} minutes left" if minutes >= 1.5
+                        else "about a minute left" if done < total else "almost done")
                 job.say(f"Read {done:,} of {total:,} sets, {left}", done / total)
     except Failed:
         note("".join(last))
         raise Problem("Reading the pictures stopped because of an error. What was read is kept, so you can start this again. "
-                      "The details are in looks\\setup.log.") from None
+                      + DETAILS) from None
     return "All pictures are read. Picture search can find them now."
 
 
-# ---------------------------------------------------------------- showing it
+# ---------------------------------------------------------------- Mac and Linux: part of Rouge itself, shown on its page
+_doing, _job = "", None                 # "get" or "read", and how far it is
+
+
+def ready():
+    return os.path.exists(os.path.join(LOOKS, "python.txt"))
+
+
+def unpack(bundle):
+    """The picture search's programs, out of the app: they run with another Python, next to what they write."""
+    shutil.copytree(os.path.join(bundle, "looks"), LOOKS, dirs_exist_ok=True)
+
+
+def now():
+    """For the page. `can`: this computer has the graphics card for it. `result`: how the last job ended, (went well, sentence)."""
+    job = _job
+    busy = job is not None and job.result is None
+    return {"can": has_card(), "with": "this Mac's own chip" if MAC else "its NVIDIA card", "gb": round(ALL_MB / 1000), "room": round(ROOM / 1e9),
+            "ready": ready(), "doing": _doing if busy else "", "text": job.text if busy else "",
+            "share": job.share if busy else None, "result": job.result if job and not busy else None}
+
+
+def begin(what, bundle, after):
+    """Start "get" or "read", unless something is running. after() is called when it went well."""
+    global _doing, _job
+    if _job is not None and _job.result is None:
+        return
+    os.makedirs(LOOKS, exist_ok=True)
+    job = Job()
+    work = {"get": get_picture_search, "read": read_new_pictures}[what]
+
+    def all_of_it(job):
+        awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())]) if MAC else None     # or a Mac falls asleep in the middle
+        try:
+            if bundle:
+                unpack(bundle)
+            sentence = work(job)
+        finally:
+            if awake:
+                awake.terminate()
+        after()
+        return sentence
+    _doing, _job = what, job
+    threading.Thread(target=job.run, args=(all_of_it,), daemon=True).start()
+
+
+def stop():
+    """End what is running, and wait until it has."""
+    job = _job
+    if job is not None:
+        job.stop = True
+        until = time.time() + 5
+        while job.result is None and time.time() < until:
+            time.sleep(0.1)
+
+
+# ---------------------------------------------------------------- Windows: a window of its own, or the installer's
 def in_file(job, path):
     """For the installer: "<0-1000 or -1> <text>" while it runs, then "done <text>" or "failed <text>"."""
     def write(line):
