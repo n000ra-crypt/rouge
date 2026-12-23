@@ -1,0 +1,46 @@
+# The Mac part of .github/workflows/build.yml, on codemagic.io: its Macs have Apple's own chip, and GitHub is often out of those.
+# It is started by hand there, needs no passwords or keys, and publishes nothing.
+workflows:
+  mac:
+    name: Rouge on an Apple-chip Mac
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest             # also decides which macOS it is
+      vars:
+        PYTHONUNBUFFERED: "1"
+        PYTHON: 3.14.11
+        PYTHON_SHA256: ce89b7aaf6567e80fb08ff2e99626c5779ebf40cba81bcae477060a4b7eefbf9
+    scripts:
+      - name: Which Mac this is
+        script: |
+          sw_vers
+          test "$(uname -m)" = arm64
+      - name: Python from python.org (the only one for both kinds of Mac)
+        script: |
+          set -e
+          curl -fsSL -o /tmp/python.pkg "https://www.python.org/ftp/python/$PYTHON/python-$PYTHON-macos11.pkg"
+          echo "$PYTHON_SHA256  /tmp/python.pkg" | shasum -a 256 -c
+          sudo installer -pkg /tmp/python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 -m venv /tmp/python
+      - name: Build it
+        script: |
+          set -e
+          . /tmp/python/bin/activate
+          sh packaging/mac.sh
+      - name: Install it as people do
+        script: |
+          set -e
+          hdiutil attach -nobrowse -mountpoint /tmp/rouge-disk dist/Rouge.dmg
+          cp -R /tmp/rouge-disk/Rouge.app /Applications/
+          hdiutil detach /tmp/rouge-disk
+          codesign --verify --deep --strict /Applications/Rouge.app
+      - name: Does it start and work?
+        script: |
+          set -e
+          . /tmp/python/bin/activate
+          export ROUGE_UPDATES="https://raw.githubusercontent.com/n000ra-crypt/rouge/$(git rev-parse HEAD)/packaging/newer.json"
+          python packaging/check_build.py /Applications/Rouge.app/Contents/MacOS/Rouge screen
+    artifacts:
+      - dist/Rouge.dmg
+      - screen/*.png
