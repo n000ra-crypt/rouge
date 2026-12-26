@@ -27,7 +27,7 @@ jobs:
       - run: python packaging/check_build.py dist/Rouge.exe
 
   mac:
-    runs-on: macos-15-intel      # makes the app for both kinds of Mac; GitHub is often out of the other kind
+    runs-on: macos-15            # makes the app for both kinds of Mac (macos-15-intel can too, when GitHub is out of these)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
