@@ -44,7 +44,7 @@ from PIL import Image, ImageOps
 import name_finder
 import search_words
 
-VERSION = "1.2.0"                   # the exe, the installer and the Mac app take theirs from here
+VERSION = "1.3.0"                   # the exe, the installer and the Mac app take theirs from here
 RELEASES = "https://github.com/n000ra-crypt/rouge/releases/latest"
 BASE = "https://viper.to"           # only for the "viper.to" link on a set
 FEED_HOST = "viper.click"           # the app's only source of threads
@@ -2325,8 +2325,9 @@ def api_picture_search(_arg, what):
 
 
 def api_status(_arg, _rest):
-    """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does."""
-    return {"no_icon": bool(ICON) and not ICON.visible(),
+    """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does.
+    `news`: nobody has seen what's new in this version yet."""
+    return {"version": VERSION, "news": DB.meta_get("news_seen") != VERSION, "no_icon": bool(ICON) and not ICON.visible(),
             "threads": DB.count(), "update": UPDATE, "update_page": RELEASES, "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
             "slowdown": THROTTLE.note, "probe_stats": THROTTLE.stats()}
 
@@ -2343,7 +2344,7 @@ API = {"search": api_search, "add": api_add, "thread": api_thread, "picture": ap
        "history_clear": lambda a, r: done(DB.clear, "history"), "favs_clear": lambda a, r: done(DB.clear, "favs"),
        "img_favs_clear": lambda a, r: done(DB.clear, "img_favs"), "searches_clear": lambda a, r: done(DB.clear, "searches"),
        "fav_copies": lambda a, r: fav_copies(), "favs_restore": lambda a, r: DB.restore_favs(r), "fav_toggle": lambda a, r: {"fav": DB.toggle("favs", int(r))},
-       "quit": api_quit, "picture_search": api_picture_search, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
+       "news_seen": lambda a, r: done(DB.meta_set, "news_seen", VERSION), "quit": api_quit, "picture_search": api_picture_search, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
 # Only Rouge's own page may use these: it sends the X-Rouge header, which a browser never lets another website add. Without
 # this, any site open in the same browser could quietly empty the favourites or put sets in the history. OPEN: these may be asked without.
 OPEN = {"status"}

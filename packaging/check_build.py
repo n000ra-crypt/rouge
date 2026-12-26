@@ -145,6 +145,9 @@ def empty_library(rouge):
     must(ask("/favicon.ico")[:4] == b"\0\0\1\0", "the icon is there")
     for path in ("home", "studios", "forums", "history", "favs", "img_favs", "search?q=red+dress&mix=1"):
         json.loads(ask("/api/" + path))
+    must(s["news"] and f'"{s["version"]}": [' in page, "the page can say what's new in this version")
+    ask("/api/news_seen")
+    must(not json.loads(ask("/api/status"))["news"], "and says it once")
     must(b"looks_note" not in ask("/api/search?q=red+dress&mix=1") or WINDOWS, "no word about picture search where there is none")
     must("Password" in ask("/password").decode(), "a password can be chosen")
     ask("/", 401, Host=f"192.168.1.2:{PORT}")

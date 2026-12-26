@@ -91,20 +91,24 @@
   .no-icon:not([hidden]) { display: flex; gap: 40px; }
   .btn.line:hover { border-color: var(--text); }
   .btn.line.on { background: var(--red); border-color: var(--red); color: #fff; }
-  #ask { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100vw - 36px)); height: fit-content; background: var(--panel); color: var(--text); border: 1px solid var(--line2); padding: 38px 40px 36px; }
-  #ask::backdrop { background: rgba(6,4,4,.78); }
-  #ask h2 { font-size: 36px; line-height: 1.02; }
+  #ask, #news { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100vw - 36px)); height: fit-content; background: var(--panel); color: var(--text); border: 1px solid var(--line2); padding: 38px 40px 36px; }
+  #ask::backdrop, #news::backdrop { background: rgba(6,4,4,.78); }
+  #ask h2, #news h2 { font-size: 36px; line-height: 1.02; }
   #ask p { color: var(--dim); font-weight: 300; font-size: 16px; margin: 18px 0 30px; }
   #ask-pick { width: 100%; margin: 0 0 26px; padding: 13px 12px; background: var(--panel); border: 1px solid var(--line2); font-size: 15px; }
   #ask-pick[hidden] { display: none; }
   #ask .acts { display: flex; flex-wrap: wrap; gap: 14px; }
-  #ask .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  #news:not([open]) { display: none; }
+  #news ul { list-style: none; margin: 24px 0 32px; padding: 0; }
+  #news li { padding: 13px 0; border-top: 1px solid var(--line); color: var(--dim); font-weight: 300; font-size: 16px; line-height: 1.45; }
+  #news li b { color: var(--text); font-weight: 500; }
+  #ask .btn:focus-visible, #news .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
   .btn:disabled { opacity: .5; cursor: default; }
   .txt { color: var(--dim); gap: 10px; transition: color .2s, gap .3s; text-decoration: none; cursor: pointer; }
   .txt:hover { color: var(--text); gap: 16px; }
 
   /* headings: thin capitals, with the last part in bold */
-  h1, .sec-head h2, .sub-head h2, #ask h2, .ttl h2 { font-weight: 200; letter-spacing: -.03em; text-transform: uppercase; }
+  h1, .sec-head h2, .sub-head h2, #ask h2, #news h2, .ttl h2 { font-weight: 200; letter-spacing: -.03em; text-transform: uppercase; }
   h1 b, h2 b { font-weight: 600; }
   .studio-head h3, .allst h3 { font-weight: 300; font-size: 42px; letter-spacing: -.02em; text-transform: uppercase; line-height: 1; transition: color .25s; }
 
@@ -400,8 +404,8 @@
     .search { gap: 10px; height: 40px; }
     .search input { font-size: 16px; }                 /* 16px+ stops phones zooming into the box */
     .btn { height: 48px; padding: 0 22px; }
-    #ask { padding: 28px 24px 26px; }
-    #ask h2 { font-size: 28px; }
+    #ask, #news { padding: 28px 24px 26px; }
+    #ask h2, #news h2 { font-size: 28px; }
 
     .hero { height: 100svh; min-height: 600px; max-height: 860px; }
     .shot { left: var(--gut); right: var(--gut); width: auto; top: 72px; bottom: max(48%, 400px); }
@@ -708,6 +712,11 @@
   <h2 id="ask-t"></h2><p id="ask-p"></p>
   <select id="ask-pick" aria-label="Which one" hidden></select>
   <div class="acts"><button class="btn line" id="ask-no" autofocus onclick="$('ask').close('')">Keep them</button><button class="btn red" id="ask-yes" onclick="$('ask').close('yes')"></button></div>
+</dialog>
+<dialog id="news" aria-labelledby="news-t">
+  <h2 id="news-t"></h2>
+  <ul id="news-list"></ul>
+  <button class="btn red" autofocus onclick="$('news').close()">Got it</button>
 </dialog>
 <div id="lightbox">
   <div class="v-top">
@@ -1243,6 +1252,30 @@ function showUpdate(s) {
 }
 function hideUpdate() { kept.set("update-seen", $("update").dataset.no); $("update").hidden = true; }
 // Some Linux desktops have no place for Rouge's icon: then the page offers what its menu does.
+/* "What's new": once per version, the first time the page is opened on the PC Rouge runs on. The key is VERSION in
+   viper_app.py; a version without lines here opens as always. */
+const NEWS = { "1.3.0": [
+  ["Faster searches.", "Results no longer wait for pictures that are still loading."],
+  ["Restore your favourites.", "The Favourites page can bring back a saved copy."],
+  ["Cleaner search history.", "“You searched” skips half-typed words, and you can clear it."],
+  ["Sharper pictures.", "A small copy no longer stays in place of the full-size one."],
+  ["Less disk space.", "Saved pictures stay under 3 GB. Your favourites are kept."],
+  ["More private.", "Other websites can't make Rouge do anything, and Clear history forgets your searches too."],
+] };
+function showNews(s) {
+  const lines = s.news && NEWS[s.version];
+  if (!lines || !["localhost", "127.0.0.1"].includes(location.hostname)) return;
+  if (document.documentElement.classList.contains("intro")) return setTimeout(showNews, 700, s);      // after the intro
+  if (view !== "home" || $("ask").open || $("news").open) return;       // busy with something: the next time Rouge is opened
+  $("news-t").innerHTML = `What's new in <b>${s.version.replace(/(\.\d+)\.0$/, "$1")}</b>`;
+  $("news-list").innerHTML = lines.map(([what, more]) => `<li><b>${what}</b> ${more}</li>`).join("");
+  $("news").showModal();
+}
+$("news").addEventListener("close", () => quiet("/api/news_seen"));
+$("news").addEventListener("click", e => {        // a click beside it closes it too
+  const r = $("news").getBoundingClientRect();
+  if (e.target === $("news") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("news").close();
+});
 function showClose(s) { $("no-icon").hidden = !s.no_icon || !["localhost", "127.0.0.1"].includes(location.hostname); }
 // Mac and Linux: picture search is set up and fed here (on Windows the installer and the Start menu do it). Only where it can work.
 let lookTimer = 0;
@@ -1275,7 +1308,7 @@ async function loadStats() {
   const ids = async (url, k) => new Set((await quiet(url, [])).map(x => x[k]));
   [favIds, imgFavKeys] = await Promise.all([ids("/api/favs", "tid"), ids("/api/img_favs", "k")]);
   const s = await quiet("/api/status");
-  if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); showClose(s); }
+  if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); showClose(s); showNews(s); }
   setStat("st-favs", favIds.size);
   setStat("st-pics", imgFavKeys.size);
 }
