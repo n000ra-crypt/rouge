@@ -90,7 +90,7 @@ Rouge speaks plain http, so keep it on your own network and don't open its port 
 - Search by name, studio or title, with typing mistakes put right and "without ..." understood.
 - Search by look ("red dress") and by face expression, when the optional picture search is set up (see [looks](looks/README.md)).
 - Home page with trending sets, the week's most wanted, newest sets, studios and names.
-- Full-size viewer, history, favourite sets and favourite pictures (with a weekly saved copy).
+- Full-size viewer, history, favourite sets and favourite pictures (with a weekly saved copy, and a button to restore it).
 - Works on a phone.
 
 ![Most wanted, the names seen most in the last 7 days](screenshots/most-wanted.jpg)
@@ -162,7 +162,7 @@ kept in `cache/`.
 | `search_setup.py` | Sets up picture search and reads new pictures, with a progress bar |
 | `make_icons.py`, `icons/` | The icons, and what draws them |
 | `looks/` | The optional picture search |
-| `Restore favourites.py`, `Restore removed sets.py` | Bring back saved favourites, or sets that were taken out |
+| `Restore favourites.py`, `Restore removed sets.py` | Bring back saved favourites without the page (it has a Restore button), or sets that were taken out |
 
 `real_words.txt.gz` was taken from the vocabulary of `google/siglip2-large-patch16-384` (Apache 2.0).
 

@@ -95,6 +95,8 @@
   #ask::backdrop { background: rgba(6,4,4,.78); }
   #ask h2 { font-size: 36px; line-height: 1.02; }
   #ask p { color: var(--dim); font-weight: 300; font-size: 16px; margin: 18px 0 30px; }
+  #ask-pick { width: 100%; margin: 0 0 26px; padding: 13px 12px; background: var(--panel); border: 1px solid var(--line2); font-size: 15px; }
+  #ask-pick[hidden] { display: none; }
   #ask .acts { display: flex; flex-wrap: wrap; gap: 14px; }
   #ask .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
   .btn:disabled { opacity: .5; cursor: default; }
@@ -665,7 +667,7 @@
   <section id="history-view" class="wrap page" style="display:none">
     <div class="list-head">
       <h1>His<b>tory</b></h1>
-      <div class="total"><b id="history-count"></b><span class="cap">sets</span><br><a class="txt" title="Forget every set you've opened" onclick="clearList('history')">Clear all</a></div>
+      <div class="total"><b id="history-count"></b><span class="cap">sets</span><br><a class="txt" title="Forget every set you've opened and everything you've searched for" onclick="clearList('history')">Clear all</a></div>
     </div>
     <div class="grid" id="history-cards"></div>
   </section>
@@ -674,7 +676,7 @@
   <section id="favs-view" class="wrap page" style="display:none">
     <div class="list-head">
       <h1>Favou<b>rites</b></h1>
-      <div class="total"><b id="favs-count"></b><span class="cap">sets</span><br><a class="txt" title="Un-star every set" onclick="clearList('favs')">Clear all</a></div>
+      <div class="total"><b id="favs-count"></b><span class="cap">sets</span><br><a class="txt" title="Un-star every set" onclick="clearList('favs')">Clear all</a><br><a class="txt" id="favs-restore" hidden title="Put favourite sets and pictures back from a saved copy" onclick="restoreFavs()">Restore</a></div>
     </div>
     <div class="grid" id="favs-cards"></div>
     <div class="sub-head"><h2>Favourite <b>pictures</b></h2><span class="cap faint" id="imgfav-count"></span><a class="txt" title="Un-star every picture" onclick="clearList('img_favs')">Clear all</a></div>
@@ -704,6 +706,7 @@
 
 <dialog id="ask" aria-labelledby="ask-t" aria-describedby="ask-p">
   <h2 id="ask-t"></h2><p id="ask-p"></p>
+  <select id="ask-pick" aria-label="Which one" hidden></select>
   <div class="acts"><button class="btn line" id="ask-no" autofocus onclick="$('ask').close('')">Keep them</button><button class="btn red" id="ask-yes" onclick="$('ask').close('yes')"></button></div>
 </dialog>
 <div id="lightbox">
@@ -810,8 +813,42 @@ const seen = new IntersectionObserver(es => es.forEach(e => {
   if (e.isIntersecting) { e.target.classList.add("in"); seen.unobserve(e.target); }
 }), { rootMargin: "0px 0px -8% 0px" });
 
+/* The browser asks Rouge for six things at once at most, and a slow picture site can hold each of them for seconds. So
+   pictures take turns, four at a time (the one opened full size may be a fifth): a search or a set always finds a free line. */
+const LINES = 4, picQ = [], picOn = new Set();
+function loadPic(img, src, first = 0) {           // first: 1 = before the others, 2 = and without waiting for one of the four
+  const job = img._job = { img, src, first, end() { if (picOn.delete(job)) nextPic(); } };
+  picQ[first ? "unshift" : "push"](job);
+  nextPic();
+}
+function nextPic() {
+  while (picQ.length && picOn.size < LINES + (picQ[0].first > 1)) {
+    const job = picQ.shift();
+    picOn.add(job);
+    for (const e of ["load", "error"]) job.img.addEventListener(e, job.end, { once: true });
+    job.img.src = job.src;
+  }
+}
+function unqueue(img) { const at = picQ.indexOf(img._job); if (at >= 0) picQ.splice(at, 1); return at >= 0; }
+function dropPic(img) {                           // not wanted any more: its line is free for the next one
+  if (!unqueue(img) && picOn.has(img._job)) { img.removeAttribute("src"); img._job.end(); }
+}
+// <img data-pic="address"> loads once it is (nearly) in view, wherever on the page it is put
+const nearView = new IntersectionObserver(es => es.forEach(({ target: img, isIntersecting }) => {
+  if (!isIntersecting) return unqueue(img);
+  if (!picQ.includes(img._job) && !picOn.has(img._job)) loadPic(img, img.dataset.pic);
+}), { rootMargin: "700px 0px", scrollMargin: "0px 500px" });
+document.addEventListener("load", e => { if (e.target.dataset && e.target.dataset.pic) nearView.unobserve(e.target); }, true);
+new MutationObserver(ms => {
+  const pics = nodes => [...nodes].flatMap(n => n.nodeType !== 1 ? [] : n.matches("img[data-pic]") ? [n] : all("img[data-pic]", n));
+  for (const m of ms) {
+    for (const img of pics(m.removedNodes)) if (!img.isConnected) { nearView.unobserve(img); dropPic(img); }
+    for (const img of pics(m.addedNodes)) if (img.isConnected && !img.src) nearView.observe(img);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
 /* The picture sites' small copy shows at once; where it's stretched on this screen, a sharp one replaces it.
-   Only pictures in view once the page stands still, three at a time: each means a full-size download. */
+   Only pictures in view once the page stands still, two at a time: each means a full-size download. */
 const soft = new Set(); let sharpBusy = 0, sharpWait = 0;
 const softSeen = new IntersectionObserver(es => {
   for (const e of es) soft[e.isIntersecting ? "add" : "delete"](e.target);
@@ -823,23 +860,23 @@ function sharpen(box, tid) {                      // box: a .pic whose <img> sho
 }
 function sharpNext() {
   for (const box of soft) {
-    if (sharpBusy >= 3) return;
+    if (sharpBusy >= 2) return;
     const img = box.querySelector("img"), im = new Image();
     soft.delete(box); softSeen.unobserve(box);
     if (!img || Math.max(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight) * devicePixelRatio <= 1.1) continue;
     const from = new URL(img.src).searchParams;
     sharpBusy++;
     im.onload = im.onerror = e => { if (e.type === "load") img.src = im.src; sharpBusy--; sharpNext(); };     // no bigger copy: the small one stays
-    im.src = coverUrl(box._tid, "card", from.get("u") || `https://imx.to/u/t/${from.get("id")}.jpg`);
+    loadPic(im, coverUrl(box._tid, "card", from.get("u") || `https://imx.to/u/t/${from.get("id")}.jpg`));
   }
 }
 
 function picHtml(src, alts = []) {                // alts: other pictures to try if this one is missing
-  return `<div class="pic"><img src="${src}" alt=""${alts.length ? ` data-alts="${esc(JSON.stringify(alts))}"` : ""} loading="lazy" onload="this.classList.add('ok')" onerror="picMissing(this)"></div>`;
+  return `<div class="pic"><img data-pic="${src}" alt=""${alts.length ? ` data-alts="${esc(JSON.stringify(alts))}"` : ""} onload="this.classList.add('ok')" onerror="picMissing(this)"></div>`;
 }
 function picMissing(img) {                        // dead or "removed" picture: next preview, else the initials, like a set without one
   const [next, ...alts] = JSON.parse(img.dataset.alts || "[]");
-  if (next) { img.dataset.alts = JSON.stringify(alts); img.src = next; return; }
+  if (next) { img.dataset.alts = JSON.stringify(alts); img.dataset.pic = next; loadPic(img, next); return; }
   const box = img.parentElement, h = box && box.closest(".cover") && box.closest(".cover").querySelector("h3");
   img.remove();
   if (h && !box.querySelector(".mono")) box.insertAdjacentHTML("afterbegin", mono(h.textContent));
@@ -866,7 +903,7 @@ addEventListener("resize", () => all(".just").forEach(relayout));
 
 function tileEl(src, cap, tid, onclick) {         // one photo in an even-rows wall
   const t = make("div", "tile pic"), img = new Image();
-  img.loading = "lazy"; img.src = src; img.alt = cap || "";
+  img.dataset.pic = src; img.alt = cap || "";
   img.onload = () => { img.classList.add("ok"); if (!t.dataset.r) { t.dataset.r = (img.naturalWidth / img.naturalHeight).toFixed(4); relayout(t.parentElement); } };
   img.onerror = () => { const box = t.parentElement; t.remove(); relayout(box); };     // dead image host: drop the empty box
   t.append(img);
@@ -978,6 +1015,7 @@ document.addEventListener("click", e => {
   if (w) quiet("/api/kwclick?w=" + encodeURIComponent(w.toLowerCase()));      // pushes that word up
   if (perf || nm) clicked = { perf, nm };
   $("q").value = w ? capWord(w.toLowerCase()) : perf || nm || q;
+  countedFor = "";
   doSearch();
 });
 
@@ -1028,8 +1066,8 @@ function showHero(i) {
     photo.style.setProperty("--fx", fx || "center"); photo.style.setProperty("--fy", fy || "30%");
     im.onload = () => { if (heroItems[heroIdx] === th) { photo.src = im.src; requestAnimationFrame(() => photo.classList.add("ok")); } };
     im.onerror = () => { im.onerror = null; im.src = thumbUrl(pick); };     // no full-size copy anywhere: the small one
-    im.src = coverUrl(th.tid, "big", pick);
-    if (nxt !== th) new Image().src = coverUrl(nxt.tid, "big", firstPrev(nxt));
+    if (nxt !== th) loadPic(new Image(), coverUrl(nxt.tid, "big", firstPrev(nxt)), 1);
+    loadPic(im, coverUrl(th.tid, "big", pick), 1);
   }
   $("hero-dots").innerHTML = heroItems.map((_, k) => `<button class="${k < i ? "done" : k === i ? "on" : ""}" aria-label="Set ${k + 1}" onclick="showHero(${k})"><i></i></button>`).join("") +
     `<span class="n">${two(i + 1)} / ${two(n)}</span>`;
@@ -1178,7 +1216,8 @@ function chips(id, label, buttons) {              // "You searched ..." / "Also 
 function renderWords(words, asked) {
   $("kw-sec").hidden = !words.length;
   $("kw-wall").innerHTML = words.map((it, i) => `<span>${wordBtn(it, `${capWord(it.word)}: ${some(it.count, "set")}`)}${i < words.length - 1 ? "<i>/</i>" : ""}</span>`).join(" ");
-  chips("kw-searches", "You searched", asked.map(it => `<button data-q="${esc(it.q)}" title="Search “${esc(it.q)}” (${it.n}×)">${esc(it.q)}</button>`));
+  chips("kw-searches", "You searched", asked.map(it => `<button data-q="${esc(it.q)}" title="Search “${esc(it.q)}” (${it.n}×)">${esc(it.q)}</button>`)
+    .concat(asked.length ? `<a class="txt" title="Forget everything you've searched for" onclick="clearList('searches')">Clear</a>` : []));
 }
 
 // numbers that count up when they come into view
@@ -1237,7 +1276,6 @@ async function loadStats() {
   [favIds, imgFavKeys] = await Promise.all([ids("/api/favs", "tid"), ids("/api/img_favs", "k")]);
   const s = await quiet("/api/status");
   if (s) { setStat("st-sets", s.threads || 0); showUpdate(s); showClose(s); }
-  if (s && s.restore === false) copyNote = "Rouge saves a copy of the list first, in “Favourites backup” in its library folder.";
   setStat("st-favs", favIds.size);
   setStat("st-pics", imgFavKeys.size);
 }
@@ -1353,7 +1391,7 @@ function searchAgain(o) {
   $("q").value = o.q; $("forum").value = o.forum; studioFilter = o.studio; clicked = { perf: o.perf, nm: o.nm };
   $("opt-from").value = o.from; $("opt-to").value = o.to; datesLabel();
   $("opt-sort").value = o.sort;
-  return doSearch();
+  return doSearch("again");
 }
 function fixedNote(fixed) {                       // a typing mistake was put right: say so, with a way back
   $("fixed-note").hidden = !fixed;
@@ -1361,10 +1399,20 @@ function fixedNote(fixed) {                       // a typing mistake was put ri
   $("fixed-note").innerHTML = `Showing results for <b>${esc(fixed.to)}</b> · <button type="button">search for “${esc(fixed.typed)}” instead</button>`;
   $("fixed-note").querySelector("button").onclick = () => { exactFor = $("q").value = fixed.typed; doSearch(); };
 }
-async function doSearch() {
+/* "You searched" on the home page: what was meant, not every pause while typing. A search counts once Enter is pressed, a
+   name or word is clicked, one of its results is opened, or it has been left standing for a few seconds. */
+let askedFor = "", countedFor = "", standTimer = 0;
+function countSearch() {
+  clearTimeout(standTimer);
+  if (askedFor && askedFor !== countedFor) quiet("/api/logsearch?q=" + encodeURIComponent(askedFor));
+  countedFor = askedFor;
+}
+async function doSearch(how) {                    // how: "typing", "again" (the same search as before), else it was asked for
   const q = $("q").value.trim(), pics = searchMode === "pics";
   if (/^https?:\/\/\S+\/\S+/.test(q)) return addByUrl(q);
-  quiet("/api/logsearch?q=" + encodeURIComponent(q));                      // feeds "You searched" on the home page
+  clearTimeout(standTimer); clearTimeout(typeTimer);
+  askedFor = q;
+  if (how === "again") countedFor = q; else if (how !== "typing") countSearch(); else standTimer = setTimeout(() => { if (view === "search") countSearch(); }, 6000);
   enter("search");
   scrollTo(0, 0);
   const s = { q, forum: $("forum").value, studio: studioFilter, ...clicked, from: $("opt-from").value, to: $("opt-to").value, sort: $("opt-sort").value };
@@ -1441,6 +1489,7 @@ new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) morePicsIfN
 /* one set ------------------------------------------------------------------------- */
 async function openGallery(th, from) {
   const { tid, title = "", url, studio, performer, date, views } = th, grid = $("gal-grid");
+  if (view === "search") countSearch();
   backTo = from || view;
   enter("gallery");
   galleryTid = tid; galleryTitle = title;
@@ -1468,14 +1517,15 @@ async function openGallery(th, from) {
   const d = await jget(`/api/thread/${tid}`).catch(e => ({ failed: String(e) }));
   stopWords();
   if (galleryTid !== tid) return;                 // another set was opened while this one loaded
+  d.failed ||= d.error;
   loadBar.done(ticket, !d.failed);
   if (d.failed) { grid.innerHTML = empty(`Could not load this set (${esc(d.failed)}). Try again.`); return; }
-  note("gal-note", d.partial);
+  note("gal-note", (d.images || []).length && d.partial);
   note("gal-cast", d.cast && d.cast.length && "With " + d.cast.join(", "));
   galleryImages = setImages = d.images || [];
   ffReset(galleryImages.length > 1);
   facts();
-  grid.innerHTML = galleryImages.length ? "" : empty(d.partial ? "No saved pictures for this set yet. Try again once the feed is back."
+  grid.innerHTML = galleryImages.length ? "" : empty(d.gone ? "This set is gone: the forum no longer has it." : d.partial ? "No saved pictures for this set yet. Try again once the feed is back."
                                                                : "No pictures in this set (it may be a video or a link).");
   galleryImages.forEach((im, i) => {
     const t = tileEl(imgSrc(im, "thumb"), "", tid, () => openLb(i));
@@ -1585,12 +1635,23 @@ async function goToSet() {
   if (t) { t.classList.add("here"); setTimeout(() => t.scrollIntoView({ block: "center", behavior: "smooth" }), 300); }
 }
 function showLb() {
-  $("lb-strip").innerHTML = galleryImages.length > 1 ? galleryImages.map((im, k) => `<div class="pic" onclick="lbIndex = ${k}; updateLb()"><img src="${imgSrc(im, "thumb")}" alt="" loading="lazy" onload="this.classList.add('ok')"></div>`).join("") : "";
+  if (view === "search") countSearch();
+  $("lb-strip").innerHTML = galleryImages.length > 1 ? galleryImages.map((im, k) => `<div class="pic" onclick="lbIndex = ${k}; updateLb()"><img data-pic="${imgSrc(im, "thumb")}" alt="" onload="this.classList.add('ok')"></div>`).join("") : "";
   if (!lbOpen()) history.pushState({ ...history.state, lb: 1 }, "");      // so "back" closes the photo, not the set
   lb.classList.add("open");
   document.body.style.overflow = "hidden";
   updateLb();
 }
+const lbLoads = new Map();                        // full-size pictures on their way or in, address -> Image: the open one and its neighbours
+function fullPic(src, first) {
+  let im = lbLoads.get(src);
+  if (im && !unqueue(im) && (!im.complete || im.naturalWidth)) return im;     // still waiting for its turn, or failed: anew
+  im = new Image();
+  lbLoads.set(src, im);
+  loadPic(im, src, first);
+  return im;
+}
+function dropFull(keep = []) { for (const [src, im] of lbLoads) if (!keep.includes(src)) { lbLoads.delete(src); dropPic(im); } }
 function updateLb() {
   const im = galleryImages[lbIndex];
   if (!im) return;
@@ -1601,7 +1662,11 @@ function updateLb() {
   }
   $("lb-set").hidden = !lbSet;
   $("lb-title").textContent = galleryTitle;
-  const full = imgSrc(im, "full"), probe = new Image(), mine = () => lbImg.dataset.want === full;
+  const full = imgSrc(im, "full"), mine = () => lbImg.dataset.want === full;
+  const beside = [galleryImages[lbIndex - 1], galleryImages[lbIndex + 1]].filter(Boolean).map(x => imgSrc(x, "full"));
+  dropFull([full, ...beside]);
+  beside.forEach(src => fullPic(src, 1));
+  const probe = fullPic(full, 2);
   lbImg.classList.remove("zoomed", "shown");
   lbImg.style.width = "";
   lb.classList.add("loading"); lb.classList.remove("failed");
@@ -1610,7 +1675,6 @@ function updateLb() {
   lbImg.src = imgSrc(im, "thumb");                // the small copy until the full one is in
   probe.onload = () => { if (mine() && !lbImg.src.endsWith(full)) lbImg.src = full; };
   probe.onerror = () => { if (mine()) { lb.classList.replace("loading", "failed"); $("lb-load-t").textContent = "Full size isn't available"; } };
-  probe.src = full;
   if (probe.complete && probe.naturalWidth) lbImg.src = full;
   $("lb-count").innerHTML = `${two(lbIndex + 1)}<span class="faint" style="font-size:14px;margin-left:6px">/ ${galleryImages.length}</span>`;
   $("lb-dl").href = full;
@@ -1618,7 +1682,6 @@ function updateLb() {
   syncImgFavBtn();
   [...$("lb-strip").children].forEach((p, k) => p.classList.toggle("on", k === lbIndex));
   if ($("lb-strip").children[lbIndex]) $("lb-strip").children[lbIndex].scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-  for (const next of [galleryImages[lbIndex + 1], galleryImages[lbIndex - 1]]) if (next) new Image().src = imgSrc(next, "full");
 }
 lbImg.onload = () => {
   lbImg.classList.add("shown");
@@ -1650,7 +1713,7 @@ function lbNav(d) {                               // with a face search on, step
   for (let s = 0; s < n; s++) { lbIndex = (lbIndex + d + n) % n; if (!out.has(lbIndex)) break; }
   updateLb();
 }
-function closeLb() { lb.classList.remove("open"); document.body.style.overflow = ""; galleryImages = setImages; }
+function closeLb() { dropFull(); lb.classList.remove("open"); document.body.style.overflow = ""; galleryImages = setImages; }
 function leaveLb() {                              // closed by hand: take its step out of the browser's history too
   if (!lbOpen()) return;
   closeLb();
@@ -1723,6 +1786,7 @@ function showHistory() {
 }
 function showFavs() {
   renderImgFavs();
+  syncRestore();
   return showList("favs", "favourites", "Nothing starred yet. Open a set and press Favourite at its top to keep it here.", it => `Starred ${ago(it.at)}`);
 }
 async function renderImgFavs() {
@@ -1735,9 +1799,10 @@ async function renderImgFavs() {
     showLb();
   })));
 }
-function ask(title, text, yes, no = true) {       // a warning in the middle of the page; Esc, back or a click beside it = no
+function ask(title, text, yes, no = "Keep them", pick = []) {     // a question in the middle of the page; Esc, back or a click beside it = no
   const d = $("ask");
-  $("ask-t").textContent = title; $("ask-p").textContent = text; $("ask-yes").textContent = yes; $("ask-no").hidden = !no;
+  $("ask-t").textContent = title; $("ask-p").textContent = text; $("ask-yes").textContent = yes; $("ask-no").hidden = !no; $("ask-no").textContent = no || "";
+  $("ask-pick").hidden = !pick.length; $("ask-pick").replaceChildren(...pick.map(([value, label]) => new Option(label, value)));
   d.returnValue = "";
   d.showModal();
   return new Promise(done => d.addEventListener("close", () => done(d.returnValue === "yes"), { once: true }));
@@ -1746,18 +1811,36 @@ $("ask").addEventListener("click", e => {
   const r = $("ask").getBoundingClientRect();
   if (e.target === $("ask") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("ask").close("");
 });
-let copyNote = "Rouge saves a copy of the list first. To bring it back later, open “Restore favourites” in the Rouge folder on the PC.";
+const copyNote = "Rouge saves a copy of the list first. To bring it back later, press Restore on this page.";
 const allOf = (n, what) => `Remove ${n === 1 ? `your ${what}` : `all ${n} ${what}s`}?`;
 const LISTS = {                                   // list -> how many, its name, the question, the yes button, and what to redraw
-  history: () => [all("#history-cards .cover").length, "history", "Clear your history?", "Rouge will forget every set you've opened. There's no copy of your history, so this can't be undone.", "Clear history", showHistory],
+  history: () => [1, "history", "Clear your history?", "Rouge will forget every set you've opened and everything you've searched for. There's no copy of your history, so this can't be undone.", "Clear history", () => { noSearches(); showHistory(); }],
+  searches: () => [(home.top_queries || []).length, "searches", "Clear your searches?", "Rouge will forget everything you've searched for. There's no copy, so this can't be undone.", "Clear searches", noSearches],
   favs: () => [favIds.size, "favourite sets", allOf(favIds.size, "favourite set"), copyNote, "Remove", () => { favIds.clear(); showFavs(); }],
   img_favs: () => [imgFavKeys.size, "favourite pictures", allOf(imgFavKeys.size, "favourite picture"), copyNote, "Remove", () => { imgFavKeys.clear(); renderImgFavs(); syncGridStars(); }],
 };
+function noSearches() { home.top_queries = []; askedFor = countedFor = ""; renderWords(home.keywords || [], []); }
 async function clearList(list) {
   const [n, what, title, text, yes, redraw] = LISTS[list]();
   if (!n || !await ask(title, text, yes)) return;
   const d = await quiet(`/api/${list}_clear`);
-  if (d && d.ok) redraw(); else ask("Nothing was cleared", `Rouge couldn't clear your ${what}. Refresh the page and try again.`, "OK", false);
+  if (d && d.ok) { redraw(); syncRestore(); } else ask("Nothing was cleared", `Rouge couldn't clear your ${what}. Refresh the page and try again.`, "OK", false);
+}
+async function syncRestore() {                    // "Restore" shows once there is a saved copy
+  const copies = await quiet("/api/fav_copies", []);
+  $("favs-restore").hidden = !copies.length;
+  return copies;
+}
+async function restoreFavs() {
+  const when = t => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const copies = await syncRestore();
+  if (!copies.length || !await ask("Restore favourites", "Pick a saved copy. Rouge adds what's missing and removes nothing.", "Restore", "Cancel",
+    copies.map(c => [c.name, `${when(c.saved)}: ${some(c.favs, "set")}, ${some(c.img_favs, "picture")}`]))) return;
+  const d = await quiet("/api/favs_restore/" + encodeURIComponent($("ask-pick").value));
+  if (!d || d.error) return ask("Nothing was restored", "Rouge couldn't read that copy. Try another one.", "OK", false);
+  await loadStats();
+  showFavs();
+  ask(d.favs + d.img_favs ? "Favourites restored" : "Nothing was missing", d.favs + d.img_favs ? `${some(d.favs, "set")} and ${some(d.img_favs, "picture")} are back.` : "Everything in that copy is already in your favourites.", "OK", false);
 }
 function syncFavBtn() {
   const on = favIds.has(galleryTid);
@@ -1790,7 +1873,7 @@ $("q").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 $("q").addEventListener("input", () => {
   clearTimeout(typeTimer);
   clicked = {};
-  if ($("q").value.trim()) typeTimer = setTimeout(doSearch, 350);
+  if ($("q").value.trim()) typeTimer = setTimeout(doSearch, 350, "typing");
 });
 function datesLabel() {                           // one button; the two day boxes open underneath it
   const [f, t] = [$("opt-from").value, $("opt-to").value].map(v => v && new Date(v + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
@@ -1805,7 +1888,7 @@ $("dates-clear").onclick = () => { $("opt-from").value = $("opt-to").value = "";
 function choose(id, value, key) {                 // one of a row of buttons, remembered between visits
   for (const b of all(`#${id} button`)) b.classList.toggle("on", b.value === String(value));
   kept.set(key, value);
-  if (view === "search") doSearch();
+  if (view === "search") doSearch("typing");
 }
 function setMode(m) { searchMode = m === "pics" ? "pics" : "sets"; choose("mode-seg", searchMode, "viper.searchMode"); }
 function setStrict(n) { looksStrict = +n; choose("strict", n, "looksStrict"); }

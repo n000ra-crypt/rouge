@@ -66,10 +66,19 @@ Rouge is one program: `Rouge.exe`, `Rouge.app` (Mac) and `Rouge.AppImage` (Linux
   `DEAD_HOSTS`, `PIXHOST_THUMB`, `STAND_INS`, `FeedMissing`, `_headers`, `_host_of`, `_is_removed_placeholder`, `_looks_like_html`,
   `_try_fetch`, `feed_gallery_images`, `fetch_imx_image`, `page_picture`. Importing it must start nothing (`DB` is opened in `main()`).
 - Sharp thumbnails (`sharpen()` in `ui.html`): every wall shows the hosts' small copy first, then asks `/cover?...&s=card` for a sharp one
-  when the small one is stretched on this screen. Only for pictures in view, at most three at a time: each is a full-size download.
+  when the small one is stretched on this screen. Only for pictures in view, at most two at a time: each is a full-size download.
 - `/api/add` opens just the pasted set (it no longer checks the 150 numbers around it).
 - Password (`password.html`, `password.json`): this PC (`_on_this_pc()`) gets in freely, other devices need the ticket cookie. Keep that check
   in front of every address in `_answer()`. `password.json`, the library and everything else private must never be committed:
   `.gitignore` lets in only what it names.
 - The picture-search helper lives in `looks/`; `looks/python.txt` names the Python it runs with.
 - The README explains how the search works: keep it true when the search changes.
+
+## Eight fixes (2026-12-26)
+- Pictures take turns (`loadPic()` in `ui.html`, `LINES` = 4): a browser asks Rouge for six things at once at most, and slow picture
+  sites used to hold them all while a search waited. A new wall uses `<img data-pic="...">` (or `tileEl`/`picHtml`), never `src` or `loading="lazy"`.
+- "You searched" counts what was meant (`countSearch()`): Enter, a click, an opened result, or six seconds of standing still. `top_queries()`
+  passes over the half-typed ones older versions saved; nothing is deleted for that.
+- `trim_cache()` keeps `cache/` under `CACHE_MAX` (3 GB), oldest use first; pictures and covers of favourites stay.
+- A thumbnail standing in for a full-size picture (`small_instead()`) is kept by the browser for a minute, not a day.
+- Everything under `/api/` but `status` needs the `X-Rouge` header, and `/img`, `/cover`, `/looks`, `/logos` refuse other websites (`Sec-Fetch-Site`).

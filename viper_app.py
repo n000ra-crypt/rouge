@@ -35,6 +35,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import islice
 from socketserver import TCPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse, urlsplit
 
@@ -1009,7 +1010,7 @@ class DbIndex:
             return self.make_home()
         if time.time() - self._home[0] >= 300 and self._home_busy.acquire(blocking=False):
             in_background(self._renew_home)
-        return self._home[1]
+        return dict(self._home[1], top_queries=self.top_queries())      # what was just searched for, or cleared, shows at once
 
     def make_home(self):
         tops = [[_row_to_entry(r) for r in self.all(
@@ -1079,10 +1080,21 @@ class DbIndex:
         return self._keywords()[:limit]
 
     def top_queries(self, limit=14):
-        """What was searched for: the most typed, then the latest."""
-        rows = self.all("SELECT q, n FROM searches ORDER BY n DESC, at DESC LIMIT 8")
-        rows += self.all("SELECT q, n FROM searches ORDER BY at DESC LIMIT 30")
-        return [{"q": q, "n": n} for q, n in list(dict.fromkeys(rows))[:limit]]
+        """What was searched for: the most typed, then the latest. Rouge up to 1.2 also saved words that were still being typed:
+        those are passed over (they end inside a word of a longer search, or came less than half a minute before it)."""
+        rows, whole = self.all("SELECT q, n, at FROM searches ORDER BY q"), []
+        for i, (q, n, at) in enumerate(rows):
+            for longer, _, later in islice(rows, i + 1, None):
+                if not longer.startswith(q):
+                    whole.append((q, n, at))
+                    break
+                if longer[len(q)] != " " or 0 <= (later or 0) - (at or 0) < 30:
+                    break
+            else:
+                whole.append((q, n, at))
+        latest = sorted(whole, key=lambda r: -(r[2] or 0))
+        most = sorted(latest, key=lambda r: -r[1])[:8]
+        return [{"q": q, "n": n} for q, n, _ in list(dict.fromkeys(most + latest[:30]))[:limit]]
 
     def log_query(self, q):
         if (q or "").strip():
@@ -1126,8 +1138,8 @@ class DbIndex:
         return True
 
     def save_favs(self):
-        """A small copy of what's starred (numbers and addresses only) in "Favourites backup"; "Restore favourites.py"
-        puts it back. Nothing starred, or nothing new: no new copy. Keeps the last 12."""
+        """A small copy of what's starred (numbers and addresses only) in "Favourites backup"; restore_favs() puts it
+        back. Nothing starred, or nothing new: no new copy. Keeps the last 12."""
         d = {"favs": [list(r) for r in self.all("SELECT tid,at FROM favs ORDER BY tid")],
              "img_favs": [list(r) for r in self.all("SELECT k,tid,thumb,at FROM img_favs ORDER BY k")]}
         if not d["favs"] and not d["img_favs"]:
@@ -1144,10 +1156,28 @@ class DbIndex:
             for f in fav_backups()[:-12]:
                 os.remove(f)
 
+    def restore_favs(self, name):
+        """Put back what one saved copy holds. Only adds what's missing: nothing is un-starred."""
+        d = json.loads(read_file(next(f for f in fav_backups() if os.path.basename(f) == name)))
+        return {"favs": self.write("INSERT OR IGNORE INTO favs(tid,at) VALUES(?,?)", d["favs"]),
+                "img_favs": self.write("INSERT OR IGNORE INTO img_favs(k,tid,thumb,at) VALUES(?,?,?,?)", d["img_favs"])}
+
     def clear(self, table):
-        if table != "history":
+        """Empty the favourite sets or pictures (saved first), or the searches. The history takes the searches with it."""
+        if table in ("favs", "img_favs"):
             self.save_favs()                                # if this fails, nothing is cleared
-        self.write(f"DELETE FROM {table} WHERE ?", [(1,)])
+        for t in ("history", "searches") if table == "history" else (table,):
+            self.write(f"DELETE FROM {t} WHERE ?", [(1,)])
+
+
+def fav_copies():
+    """The saved copies for the page's Restore button, newest first."""
+    out = []
+    for f in reversed(fav_backups()):
+        d = attempt(lambda: json.loads(read_file(f)), default={})
+        if "saved" in d:
+            out.append({"name": os.path.basename(f), "saved": d["saved"], "favs": len(d["favs"]), "img_favs": len(d["img_favs"])})
+    return out
 
 
 def weekly_fav_copy():
@@ -1403,11 +1433,10 @@ def thread_gallery(tid):
     res = {"tid": tid, "thread": entry, "cast": DB.cast(tid)}
     try:                                                    # while the feed is known to be down, don't wait 25 s
         images = feed_gallery_images(tid, 6 if THROTTLE.offline else 25)
-    except FeedMissing:
-        raise
-    except Exception:  # noqa: BLE001
-        saved = dict.fromkeys(u for u in ((entry["previews"] + [entry["last_img"]]) if entry else ()) if u)
-        return dict(res, images=[{"url": u, "thumb": u} for u in saved], partial=(
+    except Exception as e:  # noqa: BLE001
+        saved, gone = dict.fromkeys(u for u in ((entry["previews"] + [entry["last_img"]]) if entry else ()) if u), isinstance(e, FeedMissing)
+        return dict(res, images=[{"url": u, "thumb": u} for u in saved], gone=gone, partial=(
+            "The forum no longer has this set, so only its saved preview pictures are left." if gone else
             "The forum's gallery feed isn't answering right now, so only the saved preview pictures are shown. "
             "Open the set again later for all of them."))
     for im in images:                                       # crop points let grid tiles keep faces in frame
@@ -1842,15 +1871,60 @@ def page_picture(page_url, thumb=None):
 
 _img_sem = threading.Semaphore(16)  # parallel downloads (fewer made big galleries crawl)
 _wait_until = {}                    # cache file -> until when a stopgap in it is good enough
+CACHE_MAX = 3_000_000_000           # bytes of pictures kept on disk: past this, those not looked at for longest go
 
 
 def _cache_file(name):
     return os.path.join(CACHE_DIR, hashlib.sha1(name.encode()).hexdigest()[:24] + ".bin")
 
 
+def _cached(p):
+    """What the cache has under this name, or None. The file's date says when it was last looked at."""
+    data = attempt(read_file, p)
+    if data and time.time() - attempt(os.path.getmtime, p, default=0) > 86400:
+        attempt(os.utime, p)
+    return data
+
+
+def _starred_files():
+    """The cache files of favourite pictures, and of the covers of favourite sets: those stay."""
+    names = []
+    for k, thumb in DB.all("SELECT k, thumb FROM img_favs"):
+        kind, val = k[:1], k[2:]
+        names += [f"full:{val}", f"thumb:{val}"] if kind == "i" else [f"page:{val}"] if kind == "p" else [val, _pixhost_full(val)]
+        names += [thumb, _pixhost_full(thumb)]
+    for tid, prev in DB.all("SELECT f.tid, t.previews FROM favs f JOIN threads t ON t.tid=f.tid"):
+        first = next(iter(json.loads(prev or "[]")), "")
+        names += [f"cover:{tid}:big", f"cover:{tid}:card", first, _pixhost_full(first)]
+    return {_cache_file(n) for n in names if n}
+
+
+def trim_cache():
+    """Keep the picture cache under CACHE_MAX. What goes is fetched again when it's looked at."""
+    files = []
+    for e in os.scandir(CACHE_DIR):
+        st = attempt(e.stat)
+        if st:
+            files.append((st.st_mtime, st.st_size, e.path))
+    size = sum(f[1] for f in files)
+    if size <= CACHE_MAX:
+        return
+    stays = _starred_files()
+    for _, n, path in sorted(files):
+        if size <= CACHE_MAX * .9:
+            break
+        if path not in stays and attempt(lambda: os.remove(path) or True):     # one being read right now: next time
+            size -= n
+
+
 def _thumb_sized(data):
     """True for a picture no bigger than the hosts' thumbnails."""
     return attempt(lambda: max(Image.open(io.BytesIO(data)).size) <= 500, default=False)
+
+
+def small_instead(data, url, mode, page):
+    """True for a thumbnail that came where the full-size picture was asked for."""
+    return bool(page or (mode == "full" and _pixhost_full(url))) and _thumb_sized(data)
 
 
 def _download(imx_id, addresses, mode, page, fallback_url):
@@ -1888,11 +1962,11 @@ def serve_image(imx_id=None, url=None, mode="full", page=None, fallback_url=None
     p = _cache_file(f"page:{page}" if page else f"{mode}:{imx_id}" if imx_id else twin or url or "")
     if mode == "thumb" and big and not os.path.exists(p) and os.path.exists(_cache_file(big)):
         p = _cache_file(big)                                # the full-size one is here already: use that
-    if os.path.exists(p):
-        data = read_file(p)
+    data = _cached(p)
+    if data:
         # a web page, an "Image removed", or a thumbnail kept in a full picture's place is tried again after a while
         if not _looks_like_html(data) and (time.time() < _wait_until.get(p, 0) or not (
-                _is_removed_placeholder(data) or ((page or twin) and _thumb_sized(data)))):
+                _is_removed_placeholder(data) or small_instead(data, url, mode, page))):
             return data, sniff_type(data)
     addresses = [a for a in (twin, url) if a]
     if plain and all(map(not_coming, addresses)):
@@ -1903,7 +1977,7 @@ def serve_image(imx_id=None, url=None, mode="full", page=None, fallback_url=None
         return None, "image/jpeg"
     if _is_removed_placeholder(data):
         _wait_until[p] = time.time() + 900
-    elif (page or twin) and _thumb_sized(data):
+    elif small_instead(data, url, mode, page):
         _wait_until[p] = time.time() + RETRY_LATER
     if keep and not stopgap:
         write_file(p, data)
@@ -1963,8 +2037,9 @@ def cover_picture(tid, size, shown=""):
     match = bool(shown) and _pic_name(shown) != _pic_name(first)
     p = _cache_file(f"cover:{tid}:{size}" + (f":{_pic_name(shown)}" if match else ""))
     with _cover_locks.setdefault(p, threading.Lock()):      # each cover is made once
-        if os.path.exists(p):
-            return read_file(p)
+        data = _cached(p)
+        if data:
+            return data
         if time.time() < _cover_fail.get(p, 0) or size not in COVER_BOX:
             return None
         data = attempt(_make_cover, tid, shown if match else first, match, COVER_BOX[size])
@@ -2250,9 +2325,8 @@ def api_picture_search(_arg, what):
 
 
 def api_status(_arg, _rest):
-    """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does.
-    `restore`: "Restore favourites" can be double-clicked here."""
-    return {"no_icon": bool(ICON) and not ICON.visible(), "restore": WINDOWS,
+    """`update`: the number of a newer Rouge, or "". `no_icon`: the page has to offer what the icon's menu does."""
+    return {"no_icon": bool(ICON) and not ICON.visible(),
             "threads": DB.count(), "update": UPDATE, "update_page": RELEASES, "probe_pos": PROBER.done, "probe_target": PROBER.target, "probe_progress": PROBER.progress,
             "slowdown": THROTTLE.note, "probe_stats": THROTTLE.stats()}
 
@@ -2267,12 +2341,12 @@ API = {"search": api_search, "add": api_add, "thread": api_thread, "picture": ap
        "history": lambda a, r: DB.cards("history"), "favs": lambda a, r: DB.cards("favs"), "img_favs": lambda a, r: DB.img_fav_list(),
        "kwclick": lambda a, r: done(DB.kw_click, a("w")), "logsearch": lambda a, r: done(DB.log_query, a("q")),
        "history_clear": lambda a, r: done(DB.clear, "history"), "favs_clear": lambda a, r: done(DB.clear, "favs"),
-       "img_favs_clear": lambda a, r: done(DB.clear, "img_favs"), "fav_toggle": lambda a, r: {"fav": DB.toggle("favs", int(r))},
+       "img_favs_clear": lambda a, r: done(DB.clear, "img_favs"), "searches_clear": lambda a, r: done(DB.clear, "searches"),
+       "fav_copies": lambda a, r: fav_copies(), "favs_restore": lambda a, r: DB.restore_favs(r), "fav_toggle": lambda a, r: {"fav": DB.toggle("favs", int(r))},
        "quit": api_quit, "picture_search": api_picture_search, "img_fav_toggle": lambda a, r: {"fav": DB.toggle("img_favs", r, int(a("tid", "0")), a("src"))}}
-# These change something. Only Rouge's own page may use them: it sends the X-Rouge header, which a browser never lets
-# another website add. Without this, any site open in the same browser could quietly empty the favourites.
-CHANGES = {"history_clear", "favs_clear", "img_favs_clear", "fav_toggle", "img_fav_toggle", "kwclick", "logsearch", "add", "quit",
-           "picture_search"}
+# Only Rouge's own page may use these: it sends the X-Rouge header, which a browser never lets another website add. Without
+# this, any site open in the same browser could quietly empty the favourites or put sets in the history. OPEN: these may be asked without.
+OPEN = {"status"}
 _HUNG_UP = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)      # the browser closed the page meanwhile
 
 
@@ -2334,7 +2408,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, code, body, ctype="application/json; charset=utf-8", **headers):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", keep=86400, **headers):
+        """keep: for how many seconds the browser may show a picture again without asking."""
         text = ctype.startswith(("text/", "application/json"))
         gz = text and len(body) > 512 and "gzip" in (self.headers.get("Accept-Encoding") or "")
         body = gzip.compress(body, 6) if gz else body
@@ -2343,7 +2418,7 @@ class Handler(BaseHTTPRequestHandler):
         if gz:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache" if text or code >= 400 else "public, max-age=86400")   # never keep a "missing"
+        self.send_header("Cache-Control", "no-cache" if text or code >= 400 else f"public, max-age={keep}")   # never keep a "missing"
         for k, v in headers.items():
             self.send_header(k.replace("_", "-"), v)
         self.end_headers()
@@ -2362,6 +2437,10 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
         return self.client_address[0].startswith("127.") and host in ("localhost", "127.0.0.1") \
             and not any(k.lower().startswith(("x-forwarded", "forwarded", "tailscale", "cf-")) for k in self.headers)
+
+    def _other_website(self, path):
+        """Another website, open in the same browser, asks for a picture or anything else. It may only link to the page itself."""
+        return self.headers.get("Sec-Fetch-Site") == "cross-site" and path not in ("/", "/index.html", "/login", "/password")
 
     def _signed_in(self):
         lock, sent = door_lock(), re.search(r"(?:^|;\s*)rouge=([0-9a-f]{64})(?:;|$)", self.headers.get("Cookie") or "")
@@ -2423,11 +2502,13 @@ class Handler(BaseHTTPRequestHandler):
         key = f"i:{imx_id}" if imx_id else f"p:{page}" if page else f"u:{url}"      # same as the page's imgKeyOf()
         if key not in _focus:
             FOCUS_Q.put(key, data)
-        self._send(200, data, ctype)
+        # a small copy in a full-size picture's place: the browser asks again soon, as the real one may come next time
+        self._send(200, data, ctype, keep=60 if small_instead(data, url, arg("mode", "full"), page) else 86400)
 
     def _answer(self, path, arg):
         name, _, rest = path.removeprefix("/api/").partition("/")
-        if not _own_name(self.headers.get("Host")) or (name in CHANGES and self.headers.get("X-Rouge") != "1"):
+        if not _own_name(self.headers.get("Host")) or self._other_website(path) or (
+                path.startswith("/api/") and name not in OPEN and self.headers.get("X-Rouge") != "1"):
             self._json({"error": "not allowed: refresh the page"}, 403)
         elif not self._on_this_pc() and not self._signed_in():
             self._knock(path)
@@ -2528,6 +2609,7 @@ def upkeep():
     every(20 * 60, DB.home, first=20 * 60)                  # keep the home page fresh even when nobody opens it
     every(24 * 3600, lambda: attempt(look_for_update), first=5)      # offline or refused: tomorrow is soon enough
     every(3600, weekly_fav_copy)                            # looked at every hour, as the PC isn't always on
+    every(3600, trim_cache, first=120)
     if DB.write(f"DELETE FROM threads WHERE forum_id IS NULL OR forum_id NOT IN ({marks(SCOPE)})", [SCOPE]):
         DB.drop_caches()
     if not NO_FEED:
